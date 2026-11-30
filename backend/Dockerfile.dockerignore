@@ -8,3 +8,8 @@ backend/**
 !backend/cloud_ingest.py
 !backend/live_sources.py
 !backend/query_api.py
+!backend/accounts.py
+!backend/web_app.py
+!backend/wizard_provider.py
+!frontend/
+!frontend/*

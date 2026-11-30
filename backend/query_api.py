@@ -7,6 +7,7 @@ from uuid import UUID, NAMESPACE_URL, uuid4, uuid5
 
 from botocore.exceptions import ClientError
 
+from accounts import Accounts, KeyConflict, Limited
 from cloud_ingest import Ingestion, status
 from pipeline import InvalidQuery, structured_query
 
@@ -38,7 +39,7 @@ def validate(event):
 def summary(run, state):
     sources = {s: {"pages_completed": p["page"], "complete": p["complete"], "paused": p["paused"]}
                for s, p in state["sources"].items()}
-    paused = bool(state.get("finalize_paused") or any(p["paused"] for p in sources.values()))
+    paused = bool(state.get("dispatch_pending") or state.get("finalize_paused") or any(p["paused"] for p in sources.values()))
     label = "running"
     if state["complete"]:
         label = "complete"
@@ -79,6 +80,25 @@ def handle(event):
     if route == "POST /api/query/validate":
         return 200, {"query": validate(event)}
     worker = Ingestion(os.environ["RESULT_BUCKET"], os.environ["INGEST_QUEUE_URL"])
+    accounts = Accounts(owner)
+    if route in ("GET /api/account", "GET /api/history"):
+        accounts.reserve("reads")
+        if route == "GET /api/account":
+            return 200, {"subject": owner["subject"], "username": claims.get("username", owner["subject"])}
+        cursor = (event.get("queryStringParameters") or {}).get("cursor")
+        if cursor and (not cursor.startswith("history#") or len(cursor) > 100):
+            raise ApiError(400, "Invalid history cursor")
+        items, following = accounts.history(cursor)
+        for item in items:
+            try:
+                state, _ = worker.read_json(item["run_id"], "query.json")
+            except ClientError as exc:
+                if status(exc) != 404:
+                    raise
+                item["status"] = "needs_resume"
+            else:
+                item["status"] = summary(item["run_id"], state)["status"]
+        return 200, {"items": items, "next_cursor": following}
     if route == "POST /api/query":
         query = validate(event)
         headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
@@ -88,8 +108,9 @@ def handle(event):
             raise ApiError(400, "Supply a UUID Idempotency-Key header")
         run = str(uuid5(NAMESPACE_URL, json.dumps([owner["issuer"], owner["subject"], key])))
         try:
+            accounts.reserve("queries", run, query)
             worker.submit(run, **query, owner=owner)
-        except ValueError:
+        except (ValueError, KeyConflict):
             raise ApiError(409, "This key already identifies a different query")
         except PermissionError:
             raise ApiError(404, "Unknown run")
@@ -97,11 +118,25 @@ def handle(event):
 
     try:
         run = str(UUID((event.get("pathParameters") or {}).get("run_id", "")))
+        if route == "DELETE /api/history/{run_id}":
+            accounts.reserve("writes")
+            if not accounts.hide(run):
+                raise ApiError(404, "Unknown run")
+            return 200, {"removed": True}
+        if route == "GET /api/query/{run_id}":
+            accounts.reserve("polls")
         state, _ = worker.read_json(run, "query.json")
     except ValueError:
         raise ApiError(404, "Unknown run")
     except ClientError as exc:
         if status(exc) == 404:
+            receipt = accounts.get("run#" + run)
+            if receipt and route == "POST /api/query/{run_id}/resume":
+                worker.submit(run, **json.loads(receipt["query"]["S"]), owner=owner)
+                return 202, summary(run, worker.read_json(run, "query.json")[0])
+            if receipt and route == "GET /api/query/{run_id}":
+                return 200, dict(run_id=run, query=json.loads(receipt["query"]["S"]), status="needs_resume",
+                                 sources={}, can_resume=True, can_download=False)
             raise ApiError(404, "Unknown run")
         raise
     if state.get("owner") != owner:
@@ -109,7 +144,10 @@ def handle(event):
     if route == "GET /api/query/{run_id}":
         return 200, summary(run, state)
     if route == "POST /api/query/{run_id}/resume":
-        worker.resume(run)
+        if state.get("dispatch_pending"):
+            worker.submit(run, **state["query"], owner=owner)
+        else:
+            worker.resume(run)
         return 202, summary(run, worker.read_json(run, "query.json")[0])
     if route not in ("POST /api/query/{run_id}/download", "GET /api/query/{run_id}/download"):
         raise ApiError(404, "Unknown route")
@@ -134,9 +172,14 @@ def handle(event):
 
 
 def handler(event, context):
+    headers = {"content-type": "application/json", "cache-control": "no-store"}
     for retry in range(4):
         try:
             code, body = handle(event)
+            break
+        except Limited as exc:
+            headers["Retry-After"] = str(exc.seconds)
+            code, body = 429, {"error": "Rate limit reached", "retry_after": exc.seconds}
             break
         except ApiError as exc:
             code, body = exc.code, exc.body
@@ -147,7 +190,7 @@ def handler(event, context):
             logging.exception("AWS request failed")
             code, body = 503, {"error": "Temporarily unavailable. Retry the request."}
             break
-    return {"statusCode": code, "headers": {"content-type": "application/json", "cache-control": "no-store"},
+    return {"statusCode": code, "headers": headers,
             "body": json.dumps(body)}
 
 

@@ -1,5 +1,5 @@
 variable "auth" {
-  type = object({ issuer = string, audience = string, origins = list(string) })
+  type = object({ issuer = string, audience = string, domain = string, origins = list(string), vpc_id = string, subnet_ids = list(string) })
 }
 variable "name" { type = string }
 variable "image" { type = string }
@@ -12,10 +12,14 @@ variable "dead" { type = map(string) }
 resource "aws_apigatewayv2_api" "query" {
   name          = "${var.name}-query"
   protocol_type = "HTTP"
-  cors_configuration {
-    allow_origins = var.auth.origins
-    allow_methods = ["POST", "GET", "OPTIONS"]
-    allow_headers = ["authorization", "content-type", "idempotency-key"]
+  dynamic "cors_configuration" {
+    for_each = length(var.auth.origins) == 0 ? [] : [var.auth.origins]
+    content {
+      allow_origins  = cors_configuration.value
+      allow_methods  = ["POST", "GET", "DELETE", "OPTIONS"]
+      allow_headers  = ["authorization", "content-type", "idempotency-key"]
+      expose_headers = ["Retry-After"]
+    }
   }
 }
 
@@ -25,8 +29,8 @@ resource "aws_apigatewayv2_authorizer" "user" {
   authorizer_type  = "JWT"
   identity_sources = ["$request.header.Authorization"]
   jwt_configuration {
-    audience = [var.auth.audience]
-    issuer   = var.auth.issuer
+    audience = [local.client_id]
+    issuer   = local.issuer
   }
 }
 resource "aws_cloudwatch_log_group" "api" {
@@ -45,8 +49,6 @@ resource "aws_iam_role_policy" "api" {
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.api.arn}:*" },
     { Effect = "Allow", Action = "s3:ListBucket", Resource = var.bucket_arn },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json"] : "${var.bucket_arn}/runs/*/${key}"] },
-    { Effect = "Allow", Action = "s3:GetObject", Resource = [for fmt in ["csv", "parquet"] : "${var.bucket_arn}/runs/*/result.${fmt}"] },
-    { Effect = "Allow", Action = "sqs:SendMessage", Resource = var.queue_arns },
     { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:GetQueueAttributes", "sqs:DeleteMessage"], Resource = values(var.dead) }
   ] })
 }
@@ -70,30 +72,48 @@ resource "aws_lambda_event_source_mapping" "dead" {
   batch_size              = 1
   function_response_types = ["ReportBatchItemFailures"]
 }
-resource "aws_lambda_permission" "gateway" {
-  action        = "lambda:InvokeFunction"
-  principal     = "apigateway.amazonaws.com"
-  function_name = aws_lambda_function.api.function_name
-  source_arn    = "${aws_apigatewayv2_api.query.execution_arn}/*/*/api/query*"
-}
 resource "aws_apigatewayv2_integration" "api" {
   api_id                 = aws_apigatewayv2_api.query.id
-  integration_type       = "AWS_PROXY"
-  integration_uri        = aws_lambda_function.api.invoke_arn
-  payload_format_version = "2.0"
+  integration_type       = "HTTP_PROXY"
+  integration_method     = "ANY"
+  integration_uri        = aws_lb_listener.app.arn
+  connection_type        = "VPC_LINK"
+  connection_id          = aws_apigatewayv2_vpc_link.app.id
+  payload_format_version = "1.0"
+  request_parameters     = { "overwrite:path" = "$request.path" }
+}
+locals {
+  private_routes = {
+    "GET /api/account"                  = "read", "GET /api/history" = "read",
+    "DELETE /api/history/{run_id}"      = "write", "POST /api/wizard/draft" = "write",
+    "POST /api/query/validate"          = "write", "POST /api/query" = "write",
+    "GET /api/query/{run_id}"           = "read", "POST /api/query/{run_id}/resume" = "write",
+    "POST /api/query/{run_id}/download" = "write", "GET /api/query/{run_id}/download" = "read"
+  }
 }
 resource "aws_apigatewayv2_route" "query" {
-  for_each           = toset(["POST /api/query/validate", "POST /api/query", "GET /api/query/{run_id}", "POST /api/query/{run_id}/resume", "POST /api/query/{run_id}/download", "GET /api/query/{run_id}/download"])
-  api_id             = aws_apigatewayv2_api.query.id
-  route_key          = each.key
-  target             = "integrations/${aws_apigatewayv2_integration.api.id}"
-  authorization_type = "JWT"
-  authorizer_id      = aws_apigatewayv2_authorizer.user.id
+  for_each             = local.private_routes
+  api_id               = aws_apigatewayv2_api.query.id
+  route_key            = each.key
+  target               = "integrations/${aws_apigatewayv2_integration.api.id}"
+  authorization_type   = "JWT"
+  authorizer_id        = aws_apigatewayv2_authorizer.user.id
+  authorization_scopes = ["pdbi/${each.value}"]
+}
+resource "aws_apigatewayv2_route" "public" {
+  for_each  = toset(["GET /", "GET /app.js", "GET /account.js", "GET /app.css", "GET /session-config"])
+  api_id    = aws_apigatewayv2_api.query.id
+  route_key = each.value
+  target    = "integrations/${aws_apigatewayv2_integration.api.id}"
 }
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.query.id
   name        = "$default"
   auto_deploy = true
+  default_route_settings {
+    throttling_rate_limit  = 100
+    throttling_burst_limit = 200
+  }
 }
 output "url" { value = aws_apigatewayv2_api.query.api_endpoint }
 

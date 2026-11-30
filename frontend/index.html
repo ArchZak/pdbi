@@ -1,8 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Query workspace · pdbi</title><link rel="stylesheet" href="/app.css"><script type="module" src="/app.js"></script></head>
-<body><header><div class="bar"><strong class="brand">pdbi<span>.</span></strong><span class="workspace">Query workspace</span><span class="local">Local session</span></div></header>
-<main><div class="intro"><h1>Protein query</h1><p>Search UniProt and PDB by organism, protein name, and sequence motif.</p></div>
+<body><header><div class="bar"><strong class="brand">pdbi<span>.</span></strong><span class="workspace">Query workspace</span><span class="local" id="identity"></span><button id="signout" hidden>Sign out</button></div></header>
+<main><section id="signin" class="card auth-panel" hidden><h1>Sign in to pdbi</h1>
+<p>Run protein searches and revisit your saved results.</p>
+<div id="local-accounts" hidden><p>Choose a local test account.</p><button data-local-user="alice">Sign in as Alice</button> <button data-local-user="bob">Sign in as Bob</button></div>
+<div id="cognito-accounts" hidden><button id="login" class="primary">Sign in</button> <button id="register">Create account</button><p>Use “Forgot password” on the sign-in screen to reset your password.</p></div>
+<p id="login-msg" role="status"></p></section><div id="workspace" hidden><div class="intro"><h1>Protein query</h1><p>Search UniProt and PDB by organism, protein name, and sequence motif.</p></div>
 <div class="layout"><section class="card"><h2>Query builder</h2>
 <form id="wizard"><label for="prompt">Describe your query</label><textarea id="prompt" rows="2" required>Find human proteins containing ACD</textarea>
 <button class="secondary" type="submit">Draft with wizard</button><p id="draft-msg" role="status"></p></form>
@@ -16,5 +20,8 @@
 <div class="source"><strong>PDB</strong><span id="pdb">Waiting</span></div>
 <div class="downloads"><button data-format="parquet" disabled>Download Parquet</button><button data-format="csv" disabled>Download CSV</button><button id="resume" hidden>Resume run</button></div>
 <p id="download-msg" role="status"></p>
-<div class="note"><strong>Fixture data</strong><p>The sample query returns three distinct sequences. Runs are kept for this server session.</p></div>
-</aside></div></main></body></html>
+<div class="note" id="fixture-note"><strong>Fixture data</strong><p>The sample query returns three distinct sequences. Runs are kept for this server session.</p></div>
+</aside></div>
+<section class="card history-panel"><div class="result-head"><h2>My history</h2><button id="refresh-history">Refresh</button></div>
+<p id="history-msg" role="status"></p><div id="history-items"></div><button id="more-history" hidden>Load more</button></section>
+</div></main></body></html>

@@ -1,16 +1,10 @@
+import {api, initializeAccount} from "/account.js";
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let submission, active;
 function message(id, text, error = false) {
   $(id).textContent = text;
   $(id).classList.toggle("error", error);
-}
-async function api(path, method = "GET", data, headers = {}) {
-  const response = await fetch(path, {method, headers: {"Content-Type": "application/json", ...headers},
-    body: data === undefined ? undefined : JSON.stringify(data)});
-  const body = await response.json();
-  if (!response.ok) throw new Error(Object.values(body.fields || {}).join(". ") || body.error || "Request failed");
-  return body;
 }
 function fields() {return {organism: Number($("organism").value), motif: $("motif").value, protein_name: $("protein_name").value};}
 function fill(query) {
@@ -44,7 +38,7 @@ async function watch(path) {
     $("resume").hidden = !run.can_resume;
     document.querySelectorAll("[data-format]").forEach(btn => btn.disabled = !run.can_download);
     if (run.can_download || run.can_resume) return;
-    await wait(450);
+    await wait(1000);
   }
 }
 $("manual").onsubmit = async event => {
@@ -67,6 +61,7 @@ $("manual").onsubmit = async event => {
     message("run-msg", "Query submitted.");
     message("download-msg", "");
     await watch(active);
+    await loadHistory();
   } catch (err) {message("run-msg", err.message, true);}
   finally {button.disabled = false;}
 };
@@ -95,3 +90,55 @@ for (const btn of document.querySelectorAll("[data-format]")) {
     finally {if (active === path) btn.disabled = false;}
   };
 }
+
+let nextCursor;
+async function loadHistory(more = false) {
+  try {
+    const page = await api("/api/history" + (more && nextCursor ? "?cursor=" + encodeURIComponent(nextCursor) : ""));
+    const list = $("history-items");
+    if (!more) list.replaceChildren();
+    for (const item of page.items) {
+      const row = document.createElement("article");
+      const title = document.createElement("strong");
+      title.textContent = ["Taxon " + item.query.organism, item.query.protein_name,
+        item.query.motif && "Motif " + item.query.motif].filter(Boolean).join(" · ");
+      const info = document.createElement("p");
+      info.textContent = new Date(item.submitted_ms).toLocaleString() + " · " + item.status.replaceAll("_", " ");
+      row.append(title, info);
+      for (const [label, action] of [
+        ["Open", async () => {
+          active = "/api/query/" + item.run_id;
+          document.querySelectorAll("[data-format]").forEach(b => b.disabled = true);
+          message("download-msg", "");
+          $("status").scrollIntoView({block:"center"});
+          await watch(active);
+        }],
+        ["Run again", () => {
+          submission = undefined;
+          fill(item.query);
+          $("manual").scrollIntoView({block:"center"});
+          message("run-msg", "Previous criteria loaded. Select Run query to start a new run.");
+        }],
+        ["Remove from history", async () => {
+          await api("/api/history/" + item.run_id, "DELETE");
+          await loadHistory();
+        }]
+      ]) {
+        const button = document.createElement("button");
+        button.textContent = label;
+        button.onclick = async () => { try {await action();} catch (err) {message("history-msg", err.message, true);} };
+        row.append(button);
+      }
+      list.append(row);
+    }
+    nextCursor = page.next_cursor;
+    $("more-history").hidden = !nextCursor;
+    message("history-msg", list.childElementCount ? "" : "Your submitted queries will appear here.");
+  } catch (err) {message("history-msg", err.message, true);}
+}
+$("refresh-history").onclick = () => loadHistory();
+$("more-history").onclick = () => loadHistory(true);
+initializeAccount().then(ready => {if (ready) loadHistory();}).catch(err => {
+  $("signin").hidden = false;
+  message("login-msg", err.message, true);
+});

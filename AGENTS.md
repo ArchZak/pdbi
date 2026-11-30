@@ -19,3 +19,5 @@ Read docs/GLOSSARY.md and docs/adr before changing query semantics, recovery, or
 - The browser and wizard share the authenticated routes in backend/query_api.py. Validate drafts without creating runs. Bind submission retries to the verified owner and idempotency key. Preserve pauses on retries and check ownership before each run-specific action. Keep the README endpoint table in sync.
 
 Use `pixi run dev` for the loopback fixture UI. Keep wizard providers server-side and draft-only. The dev server substitutes fixture page retrieval and routes review, submission, and downloads through the shared query API.
+
+Serve browser routes through the JWT-authorized gateway and private ECS service. Enforce account quotas by verified issuer/subject in DynamoDB. Keep history removal independent of saved results and idempotency receipts. Use Alice and Bob in the local workspace for ownership tests.

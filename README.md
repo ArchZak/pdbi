@@ -3,7 +3,7 @@ CS1660 Project
 
 ## Repository layout
 
-- `backend/` contains the API, ingestion and export workers, local server, wizard provider, tests, fixtures, and Lambda Dockerfile.
+- `backend/` contains the API, ingestion and export workers, local server, wizard provider, tests, fixtures, and shared Lambda/ECS Dockerfile.
 - `frontend/` contains the browser workspace.
 - `infra/` contains the Terraform modules.
 - `docs/` contains the glossary and architecture decisions.
@@ -16,14 +16,14 @@ From the repository root run `pixi run dev`. The fixture workspace opens at
 http://127.0.0.1:8765. For headless use or a different port, run
 `pixi run -e test python backend/dev_server.py --port 8766`.
 
-Choose **Draft with wizard**, review taxon 9606 and motif ACD, then **Run query**.
+Choose **Sign in as Alice**, then **Draft with wizard**, review taxon 9606 and motif ACD, then **Run query**.
 The manual form uses the same fields. Once both sources finish, download Parquet
 or CSV. The sample yields three distinct sequences. Ctrl-C ends the session
 and clears emulated runs. Downloaded files stay on your machine.
 
-The loopback server supplies a fixed development identity, dispatches to the
+The loopback server supplies two selectable local test identities, dispatches to the
 shared query API, and processes fixture pages through the ingestion and export
-workers with Moto S3 and SQS. Local downloads stream the saved object after
+workers with Moto DynamoDB, S3, and SQS. Local downloads stream the saved object after
 the API verifies access. No AWS account or model key is required.
 
 ### Plug in a wizard
@@ -145,11 +145,45 @@ exceed its disk or time budget.
 
 ## Frontend and wizard query API
 
-Enable the HTTP API by supplying the pipeline module's optional `query_auth`
-object with `issuer` (Cognito user pool issuer URL), `audience` (app client ID),
-and `origins` (browser origins). The module exports `query_api_url`. All routes
-take `Authorization: Bearer <token>`. The gateway verifies the JWT. Run ownership
-comes from the verified issuer and subject, and each run-specific route checks it.
+Set the optional `query_auth` module input to enable the browser app. Supply
+`vpc_id` and `subnet_ids` (at least two private subnets in different availability
+zones). Tasks require outbound HTTPS to Cognito's JWKS endpoint, ECR, CloudWatch
+Logs, S3, SQS and DynamoDB through NAT or appropriate endpoints. Build the shared
+image and supply its ECR digest. The `query_api_url` output is the same-origin app URL.
+
+API Gateway serves public HTML, JavaScript, CSS and login configuration through
+a VPC link to an internal ALB and private Fargate service. Its JWT authorizer
+requires the route's `pdbi/read` or `pdbi/write` scope on every application API.
+ECS verifies the access token and enforces per-run ownership; SQS is used by the
+background ingestion and export workers. Lambda also consumes their dead-letter queues.
+
+Terraform creates an email-verified Cognito user pool, domain and public client
+by default. Signup, password reset and sign-in use Cognito hosted pages. The SPA
+exchanges an authorization code using PKCE and state. It prompts for sign-in
+again when its access token expires. To reuse a pool, supply `issuer`, `audience`
+and the HTTPS hosted login `domain` together. Configure its public client for
+the code flow, `openid pdbi/read pdbi/write` scopes, email recovery and the
+gateway URL with trailing slash as both callback and sign-out URL. Existing
+deployments using the Lambda browser integration must supply the subnet inputs,
+new image and hosted-login configuration on migration.
+
+### Accounts and history
+
+`GET /api/account` returns the signed-in identity. `GET /api/history` lists that
+identity's runs newest first, fifteen at a time; pass the returned `next_cursor`
+as `cursor` for the next page. Open a run to see progress, resume, or download.
+Run again loads the saved criteria for confirmation. `DELETE /api/history/{run_id}`
+removes just the history entry. Saved results and submission receipts survive.
+History starts with submissions through the account-enabled API. Previously saved
+owned results can still be opened by run ID.
+
+DynamoDB enforces per-identity rolling 60-second limits across tasks: 3 new runs,
+60 account/history reads, 10 history changes and 180 status polls. Override via
+the module's `user_limits` input. A quota rejection includes HTTP 429 and
+`Retry-After` in seconds. The submit transaction atomically writes its quota
+reservation, retry receipt and history entry. The same accepted key and criteria
+can retry dispatch without consuming another slot. Drafting, resuming and
+downloading do not consume new-run slots.
 
 | Method and path | Request | Response |
 | --- | --- | --- |
@@ -178,5 +212,4 @@ returns `needs_retry`; POST the download route again to retry. GET before the
 first CSV request returns `not_requested`.
 
 An unknown run and another user's run both return 404. Older, ownerless CLI runs
-remain accessible through the trusted pipeline tools. Account history can index
-the same run IDs. Local API tests use API Gateway event fixtures and Moto.
+remain accessible through the trusted pipeline tools. Account history indexes new browser submissions by owner and run ID. Local API tests use API Gateway event fixtures and Moto.

@@ -7,6 +7,7 @@ from uuid import uuid4
 import boto3
 from moto import mock_aws
 
+from accounts import create_local_table
 import cloud_exports
 from cloud_ingest import Ingestion
 from query_api import entrypoint
@@ -21,10 +22,11 @@ class QueryApiTests(unittest.TestCase):
         sqs = boto3.client("sqs")
         ingest = sqs.create_queue(QueueName="ingest")["QueueUrl"]
         csv = sqs.create_queue(QueueName="csv")["QueueUrl"]
-        env = patch.dict(os.environ, RESULT_BUCKET="result-bucket", INGEST_QUEUE_URL=ingest,
+        env = patch.dict(os.environ, ACCOUNT_TABLE="accounts", RESULT_BUCKET="result-bucket", INGEST_QUEUE_URL=ingest,
                          CSV_QUEUE_URL=csv, CSV_DLQ_ARN="csv-dlq")
         env.start()
         self.addCleanup(env.stop)
+        create_local_table()
         self.worker = Ingestion("result-bucket", ingest)
         self.worker.s3.create_bucket(Bucket=self.worker.bucket)
         self.criteria = {"organism": 9606, "motif": "a cd"}
@@ -112,3 +114,21 @@ class QueryApiTests(unittest.TestCase):
         state, _ = self.worker.read_json(result["run_id"], "query.json")
         self.assertFalse(state["dispatch_pending"])
         self.assertEqual(self.worker.s3.list_objects_v2(Bucket=self.worker.bucket)["KeyCount"], 1)
+
+    def test_history_is_private_and_quota_replies_are_actionable(self):
+        submit = "POST /api/query"
+        for _ in range(3):
+            self.key = str(uuid4())
+            code, accepted = self.call(submit, criteria=self.criteria)
+            self.assertEqual(code, 202)
+        run = accepted["run_id"]
+        self.key = str(uuid4())
+        code, body = self.call(submit, criteria=self.criteria)
+        self.assertEqual(code, 429)
+        self.assertGreater(body["retry_after"], 0)
+        self.assertEqual(len(self.call("GET /api/history")[1]["items"]), 3)
+        self.assertEqual(self.call("GET /api/history", user="bob")[1]["items"], [])
+        self.assertEqual(self.call("DELETE /api/history/{run_id}", user="bob", run=run)[0], 404)
+        self.assertEqual(self.call("DELETE /api/history/{run_id}", run=run)[0], 200)
+        self.assertEqual(len(self.call("GET /api/history")[1]["items"]), 2)
+        self.assertEqual(self.call("GET /api/query/{run_id}", run=run)[0], 200)

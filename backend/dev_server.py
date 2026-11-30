@@ -4,7 +4,7 @@ import importlib
 import json
 import logging
 import os
-import re
+from http.cookies import SimpleCookie
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,13 +16,12 @@ from moto import mock_aws
 
 import cloud_exports
 import query_api
+from accounts import create_local_table
+from web_app import ASSETS, dispatch
 from cloud_ingest import Ingestion
 from pipeline import matches, normalize
 
 BACKEND = Path(__file__).resolve().parent
-ASSETS = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-          "/app.js": ("app.js", "text/javascript")}
-RUN_PATH = re.compile(r"/api/query/([0-9a-f-]{36})(/resume|/download|/file)?")
 
 
 class FixtureIngestion(Ingestion):
@@ -47,7 +46,8 @@ class LocalServer(ThreadingHTTPServer):
         queue = sqs.create_queue(QueueName="ingest")["QueueUrl"]
         csv = sqs.create_queue(QueueName="exports")["QueueUrl"]
         os.environ.update(RESULT_BUCKET=bucket, INGEST_QUEUE_URL=queue, CSV_QUEUE_URL=csv,
-                          CSV_DLQ_ARN="local-csv-dlq")
+                          CSV_DLQ_ARN="local-csv-dlq", ACCOUNT_TABLE="pdbi-local-accounts")
+        create_local_table()
         self.worker = FixtureIngestion(bucket, queue)
         self.worker.s3.create_bucket(Bucket=bucket)
         self.queues = [(queue, "local-ingest-dlq"), (csv, "local-csv-dlq")]
@@ -73,19 +73,24 @@ class LocalServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self, status, data, kind="application/json", filename=None):
+    def reply(self, status, data, kind="application/json", filename=None, headers=None):
         if isinstance(data, dict):
             data = json.dumps(data).encode()
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
+        self.dispatch()
+
+    def do_DELETE(self):
         self.dispatch()
 
     def do_POST(self):
@@ -106,12 +111,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 <= size <= 65536:
                 return self.reply(413, {"error": "Request body is too large"})
             body = self.rfile.read(size).decode()
-            if url.path == "/api/wizard/draft" and self.command == "POST":
-                payload = json.loads(body)
-                text = payload.get("text") if isinstance(payload, dict) else None
-                if not isinstance(text, str) or not text.strip():
-                    return self.reply(400, {"error": "Enter a query description"})
-                return self.reply(200, self.server.provider(text))
+            if self.command == "GET" and url.path == "/session-config":
+                return self.reply(200, {"mode": "local"})
+            if self.command == "POST" and url.path == "/local/session":
+                user = json.loads(body).get("user")
+                if user not in ("alice", "bob", ""):
+                    return self.reply(400, {"error": "Choose a local test account"})
+                cookie = f"pdbi_local={user}; Path=/; SameSite=Strict; HttpOnly"
+                return self.reply(200, {"signed_in": bool(user)}, headers={"Set-Cookie": cookie})
             with self.server.lock:
                 self.query(url, body)
         except (ValueError, UnicodeError):
@@ -121,23 +128,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": "Local request failed. See the server log."})
 
     def query(self, url, body):
-        route = url.path
-        match = RUN_PATH.fullmatch(route)
-        run = None
-        stream = False
-        if match:
-            run, suffix = match.groups()
-            stream = suffix == "/file" and self.command == "GET"
-            route = "/api/query/{run_id}" + ("/download" if stream else suffix or "")
-        elif route not in ("/api/query", "/api/query/validate"):
-            return self.reply(404, {"error": "Unknown route"})
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        user = cookie["pdbi_local"].value if "pdbi_local" in cookie else ""
+        claims = {"iss": "local", "sub": user} if user in ("alice", "bob") else {}
+        stream = self.command == "GET" and url.path.endswith("/file")
+        path = url.path[:-5] + "/download" if stream else url.path
         params = dict(parse_qsl(url.query))
-        event = dict(routeKey=f"{self.command} {route}", body=body, headers=dict(self.headers),
-                     pathParameters={"run_id": run}, queryStringParameters=params,
-                     requestContext={"authorizer": {"jwt": {"claims": {"iss": "local", "sub": "researcher"}}}})
-        response = query_api.entrypoint(event, None)
+        response = dispatch(self.command, path, body, params, dict(self.headers), claims, self.server.provider)
         result = json.loads(response["body"])
-        if result.get("status") == "ready" and run:
+        if result.get("status") == "ready":
+            run = path.split("/")[3]
             fmt = params["format"]
             if stream:
                 worker = self.server.worker
@@ -145,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, obj["Body"].read(), obj["ContentType"], f"{run}.{fmt}")
             result["url"] = f"/api/query/{run}/file?format={fmt}"
             result.pop("expires_in_seconds", None)
-        self.reply(response["statusCode"], result)
+        self.reply(response["statusCode"], result, headers={k:v for k,v in response["headers"].items() if k.lower() == "retry-after"})
 
 
 def main():
