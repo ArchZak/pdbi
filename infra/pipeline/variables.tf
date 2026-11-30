@@ -1,3 +1,17 @@
+variable "name" {
+  type        = string
+  description = "Environment-specific resource prefix, for example pdbi-dev."
+}
+
+variable "image_uri" {
+  type        = string
+  description = "Linux amd64 Lambda image in regional ECR, pinned by digest."
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image_uri))
+    error_message = "Supply an immutable ECR image URI with its SHA-256 digest."
+  }
+}
+
 variable "user_limits" {
   description = "Maximum per-user operations in a rolling 60-second window."
   type        = object({ queries = number, reads = number, writes = number, polls = number })
@@ -27,21 +41,3 @@ variable "query_auth" {
   }
   default = null
 }
-
-module "query_api" {
-  count      = var.query_auth == null ? 0 : 1
-  source     = "./api"
-  limits     = var.user_limits
-  auth       = var.query_auth
-  name       = var.name
-  image      = var.image_uri
-  bucket     = aws_s3_bucket.results.id
-  bucket_arn = aws_s3_bucket.results.arn
-  queues = {
-    ingest = aws_sqs_queue.ingest.url
-    csv    = aws_sqs_queue.exports.url
-  }
-  queue_arns = [aws_sqs_queue.ingest.arn, aws_sqs_queue.exports.arn]
-  dead       = { ingest = aws_sqs_queue.ingest_dead.arn, csv = aws_sqs_queue.dead.arn }
-}
-output "query_api_url" { value = one(module.query_api[*].url) }
