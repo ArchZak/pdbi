@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 
 import live_sources
 from cloud_exports import publish
-from pipeline import PART, SOURCES, checkpoint, normalize, part_directory, reconcile
+from pipeline import PART, SOURCES, checkpoint, structured_query, part_directory, reconcile
 
 
 def status(exc):
@@ -46,10 +46,8 @@ class Ingestion:
                        generation=progress.get("generation", 0))
         self.sqs.send_message(QueueUrl=self.queue, MessageBody=json.dumps(message))
 
-    def submit(self, run, organism, motif, *, owner=None):
-        if organism <= 0:
-            raise ValueError("Expected a positive taxonomy ID")
-        query = dict(organism=organism, motif=normalize(motif))
+    def submit(self, run, organism, motif="", *, protein_name="", owner=None):
+        query = structured_query(dict(organism=organism, motif=motif, protein_name=protein_name))
         state = dict(query=query, sources={s: initial() for s in SOURCES}, complete=False)
         if owner is not None:
             state.update(owner=owner, dispatch_pending=True)
@@ -223,14 +221,15 @@ def main():
     parser.add_argument("command", choices=["submit", "resume", "status"])
     parser.add_argument("run_id", type=UUID)
     parser.add_argument("--organism", type=int)
-    parser.add_argument("--motif")
+    parser.add_argument("--motif", default="")
+    parser.add_argument("--protein-name", default="")
     args = parser.parse_args()
     worker = Ingestion(os.environ["RESULT_BUCKET"], os.environ["INGEST_QUEUE_URL"])
     run = str(args.run_id)
     if args.command == "submit":
-        if not args.organism or not args.motif:
-            parser.error("submit requires --organism and --motif")
-        worker.submit(run, args.organism, args.motif)
+        if not args.organism or not (args.motif or args.protein_name):
+            parser.error("submit requires --organism and either --motif or --protein-name")
+        worker.submit(run, args.organism, args.motif, protein_name=args.protein_name)
     elif args.command == "resume":
         worker.resume(run)
     print(json.dumps(worker.read_json(run, "query.json")[0], indent=2))

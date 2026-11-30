@@ -8,7 +8,7 @@ from uuid import UUID, NAMESPACE_URL, uuid4, uuid5
 from botocore.exceptions import ClientError
 
 from cloud_ingest import Ingestion, status
-from pipeline import normalize
+from pipeline import InvalidQuery, structured_query
 
 
 class ApiError(Exception):
@@ -29,17 +29,10 @@ def validate(event):
         raise ApiError(400, "Expected a JSON object")
     if not isinstance(data, dict):
         raise ApiError(400, "Expected a JSON object")
-    fields = {key: "Unknown field" for key in data.keys() - {"organism", "motif"}}
-    organism = data.get("organism")
-    if type(organism) is not int or not 0 < organism < 2**63:
-        fields["organism"] = "Enter a positive integer taxonomy ID"
     try:
-        motif = normalize(data["motif"] if isinstance(data.get("motif"), str) else "")
-    except ValueError:
-        fields["motif"] = "Enter a literal motif using one-letter amino-acid codes"
-    if fields:
-        raise ApiError(400, "Invalid query", fields)
-    return dict(organism=organism, motif=motif)
+        return structured_query(data)
+    except InvalidQuery as exc:
+        raise ApiError(400, "Invalid query", exc.fields) from exc
 
 
 def summary(run, state):

@@ -36,6 +36,20 @@ plain string and returns either `{"organism": 9606, "motif": "ACD"}` or
 the prompt and draft again. Keep model credentials in the server environment.
 The browser sends proposed fields through shared validation and waits for Run.
 
+## Search coverage
+
+Organism is required. Supply a protein name, a literal motif, or both. For
+example, send `{"organism":9606,"protein_name":"hemoglobin"}` to the shared API,
+or enter **Find human proteins named hemoglobin** in the sample wizard. The
+fixture CLI also accepts `--protein-name hemoglobin`.
+
+Name search matches a case-insensitive whole phrase in a recorded name or alias.
+UniProt uses recommended, alternative, and submitted names, including short
+names. PDB uses the polymer entity description and macromolecular names.
+A structure title alone cannot qualify a protein. All supplied criteria must
+match the same source record before reconciliation. Both sources support these
+filters. Live retrieval pages through organism candidates and checks names locally.
+
 ## Local query pipeline
 
 Run from the repository root with Pixi on Apple Silicon macOS or x86-64 Linux.
@@ -116,7 +130,7 @@ pixi run python backend/cloud_ingest.py resume "$RUN_ID"
 UniProt pages use the release header and cursor. RCSB searches by taxonomy
 lineage, saves a sorted manifest of protein entity IDs for the attempt, then
 hydrates up to 100 entities per message and checks the exact source taxon and
-literal motif locally. The manifest fixes membership. Entity sequences reflect
+supplied name and motif filters locally. The manifest fixes membership. Entity sequences reflect
 their individual retrieval times. Structure-to-UniProt references remain in the
 staged parts.
 
@@ -139,7 +153,7 @@ comes from the verified issuer and subject, and each run-specific route checks i
 
 | Method and path | Request | Response |
 | --- | --- | --- |
-| POST /api/query/validate | JSON with integer `organism` and string `motif` | 200 with normalized `query`, or 400 with a `fields` map |
+| POST /api/query/validate | JSON with integer `organism` and at least one of `protein_name` or `motif` | 200 with normalized `query`, or 400 with a `fields` map |
 | POST /api/query | Same JSON and a UUID `Idempotency-Key` header | 202 with `run_id` and `status_url` |
 | GET /api/query/{run_id} | | 200 with query, status, per-source progress, `can_resume`, and `can_download` |
 | POST /api/query/{run_id}/resume | | 202 with current run status |

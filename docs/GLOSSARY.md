@@ -25,3 +25,11 @@ Continue an interrupted query run using its saved progress and original query.
 **Query draft**
 
 A structured query under review, before the researcher confirms it for execution.
+
+**Search category**
+
+A kind of search a researcher can request. The planned categories are metadata/text, sequence similarity, sequence motif, structure similarity, structure motif, and chemical search.
+
+**Search filter**
+
+A criterion a source record must satisfy to qualify for a query. Organism and protein name are metadata filters.

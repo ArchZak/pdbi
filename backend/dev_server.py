@@ -17,7 +17,7 @@ from moto import mock_aws
 import cloud_exports
 import query_api
 from cloud_ingest import Ingestion
-from pipeline import normalize
+from pipeline import matches, normalize
 
 BACKEND = Path(__file__).resolve().parent
 ASSETS = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
@@ -32,7 +32,7 @@ class FixtureIngestion(Ingestion):
         rows = []
         for record in pages[index]:
             seq = normalize(record["sequence"])
-            if record["organism"] == query["organism"] and query["motif"] in seq:
+            if record["organism"] == query["organism"] and matches(query, seq, record.get("names", [])):
                 rows.append(dict(record, source=source, sequence=seq))
         cursor = str(index + 1) if index + 1 < len(pages) else None
         return rows, cursor, "fixture"

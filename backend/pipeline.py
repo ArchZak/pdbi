@@ -45,6 +45,47 @@ def crc64(sequence):
     return f"{value:016X}"
 
 
+class InvalidQuery(ValueError):
+    def __init__(self, fields):
+        super().__init__("; ".join(fields.values()))
+        self.fields = fields
+
+
+def structured_query(data):
+    fields = {key: "Unknown field" for key in data.keys() - {"organism", "motif", "protein_name"}}
+    organism = data.get("organism")
+    if type(organism) is not int or not 0 < organism < 2**63:
+        fields["organism"] = "Enter a positive integer taxonomy ID"
+    query = {"organism": organism}
+    for key in ("motif", "protein_name"):
+        value = data.get(key, "")
+        if not isinstance(value, str):
+            fields[key] = "Enter text"
+        elif value.strip():
+            if key == "protein_name":
+                query[key] = " ".join(value.split()).casefold()
+            else:
+                try:
+                    query[key] = normalize(value)
+                except ValueError:
+                    fields[key] = "Enter a literal motif using one-letter amino-acid codes"
+    if len(query) == 1 and not {"protein_name", "motif"}.intersection(fields):
+        fields["protein_name"] = "Enter a protein name, a motif, or both"
+    if fields:
+        raise InvalidQuery(fields)
+    return query
+
+
+def matches(query, sequence, names):
+    if query.get("motif", "") not in sequence:
+        return False
+    phrase = query.get("protein_name")
+    if not phrase:
+        return True
+    pattern = r"(?<!\w)" + re.escape(phrase) + r"(?!\w)"
+    return any(re.search(pattern, " ".join(name.split()).casefold()) for name in names if name)
+
+
 def normalize(raw):
     letters = "".join(raw.split())
     if not re.fullmatch("[A-Za-z]+", letters):
@@ -107,7 +148,7 @@ def ingest(run, state, source):
             rows = []
             for record in pages[index]:
                 sequence = normalize(record["sequence"])
-                if record["organism"] == query["organism"] and query["motif"] in sequence:
+                if record["organism"] == query["organism"] and matches(query, sequence, record.get("names", [])):
                     rows.append(dict(record, source=source, sequence=sequence))
             with atomic_path(target) as path:
                 pq.write_table(pa.Table.from_pylist(rows, schema=PART), path)
@@ -177,13 +218,11 @@ def load_state(run):
     return json.loads((run / "run.json").read_text(encoding="utf-8"))
 
 
-def start(run, fixtures, organism, motif):
-    motif = normalize(motif)
-    if organism < 1:
-        raise ValueError("Expected a positive organism taxonomy ID")
+def start(run, fixtures, organism, motif="", protein_name=""):
+    query = structured_query(dict(organism=organism, motif=motif, protein_name=protein_name))
     run.mkdir(parents=True, exist_ok=False)
     with run_lock(run):
-        state = dict(query=dict(organism=organism, motif=motif), fixtures=str(fixtures.resolve()),
+        state = dict(query=query, fixtures=str(fixtures.resolve()),
                      sources={source: {} for source in SOURCES}, complete=False)
         checkpoint(run, state)
         process(run, state)
@@ -227,7 +266,8 @@ def main():
     create.add_argument("run_dir", type=Path)
     create.add_argument("--fixtures", type=Path, default=Path(__file__).with_name("fixtures"))
     create.add_argument("--organism", type=int, required=True)
-    create.add_argument("--motif", required=True)
+    create.add_argument("--motif", default="")
+    create.add_argument("--protein-name", default="")
     commands.add_parser("resume").add_argument("run_dir", type=Path)
     export = commands.add_parser("download")
     export.add_argument("run_dir", type=Path)
@@ -238,7 +278,7 @@ def main():
             print(download(args.run_dir, args.format))
             return
         if args.command == "run":
-            start(args.run_dir, args.fixtures, args.organism, args.motif)
+            start(args.run_dir, args.fixtures, args.organism, args.motif, args.protein_name)
         else:
             resume(args.run_dir)
         print(args.run_dir / "result.parquet")

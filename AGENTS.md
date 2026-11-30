@@ -10,7 +10,7 @@ Read docs/GLOSSARY.md and docs/adr before changing query semantics, recovery, or
 
 ## Pipeline
 
-- The first milestone searches UniProt and PDB by source organism and literal sequence motif. The fixture runner uses local checkpoints. The live entry point is backend/cloud_ingest.py. Each SQS page message targets a single source and attempt. The S3 checkpoint uses an ETag precondition.
+- The first milestone searches UniProt and PDB by source organism plus a recorded protein name, literal sequence motif, or both. Apply all filters to each source record before reconciliation. The fixture runner uses local checkpoints. The live entry point is backend/cloud_ingest.py. Each SQS page message targets a single source and attempt. The S3 checkpoint uses an ETag precondition.
 - Page writes precede checkpoints. A source restart replaces the entire interrupted attempt. Preserve work from completed sources.
 - Group by UniProt-compatible CRC64 and compare normalized sequences. Keep distinct sequences on collisions. Preserve contributing source identifiers.
 - A completed run owns immutable Parquet bytes. Local and cloud CSV downloads use the same converter and preserve row order and provenance.

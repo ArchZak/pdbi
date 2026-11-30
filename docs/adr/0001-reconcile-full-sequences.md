@@ -7,3 +7,5 @@ Compute UniProt-compatible CRC64 over the uppercase one-letter sequence with for
 Use the deposited protein entity’s canonical one-letter sequence for PDB records. A shorter construct and its longer parent each retain their own sequence result. Preserve their relationship when supported by the source mapping.
 
 Search both sources and take the union of qualifying records. For the first demo, apply the source organism filter and require the literal motif to occur in the exported sequence. A qualifying record from either source can appear alone.
+
+Name searches qualify individual source records by a case-insensitive phrase in their recorded protein names or aliases. Require the organism and at least one of name or literal motif. When both are present the same record must match both. Reconcile qualifying records and retain only their identifiers.

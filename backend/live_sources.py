@@ -5,7 +5,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from pipeline import normalize
+from pipeline import matches, normalize
 
 
 class ExpiredCursor(Exception):
@@ -21,9 +21,19 @@ def request(url, payload=None):
         return (json.loads(body) if body else None), response.headers
 
 
+def uniprot_names(description):
+    for entry in [description.get("recommendedName") or {}, *description.get("alternativeNames", []),
+                  *description.get("submissionNames", [])]:
+        yield (entry.get("fullName") or {}).get("value")
+        for short in entry.get("shortNames", []):
+            yield short.get("value")
+
+
 def uniprot_page(query, cursor, release):
     params = dict(query=f'organism_id:{query["organism"]}', fields="accession,organism_id,sequence",
                   format="json", size=250, sort="accession asc")
+    if query.get("protein_name"):
+        params["fields"] += ",protein_name"
     if cursor:
         params["cursor"] = cursor
     try:
@@ -40,7 +50,8 @@ def uniprot_page(query, cursor, release):
     rows = []
     for item in body["results"]:
         seq = normalize(item["sequence"]["value"])
-        if query["motif"] in seq and item["organism"]["taxonId"] == query["organism"]:
+        names = uniprot_names(item.get("proteinDescription") or {})
+        if item["organism"]["taxonId"] == query["organism"] and matches(query, seq, names):
             rows.append(dict(source="uniprot", id=item["primaryAccession"], sequence=seq,
                              organism=query["organism"]))
     link = re.search(r'<([^>]+)>;\s*rel="next"', headers.get("Link", ""))
@@ -74,6 +85,7 @@ def pdb_page(query, ids, offset):
         query($ids: [String!]!) {
           polymer_entities(entity_ids: $ids) {
             rcsb_id entity_poly { pdbx_seq_one_letter_code_can rcsb_entity_polymer_type }
+            rcsb_polymer_entity { pdbx_description rcsb_macromolecular_names_combined { name } }
             rcsb_entity_source_organism { ncbi_taxonomy_id }
             rcsb_polymer_entity_container_identifiers {
               reference_sequence_identifiers { database_name database_accession }
@@ -92,7 +104,10 @@ def pdb_page(query, ids, offset):
         if str(query["organism"]) not in taxa or poly["rcsb_entity_polymer_type"] != "Protein":
             continue
         seq = normalize(poly["pdbx_seq_one_letter_code_can"])
-        if query["motif"] in seq:
+        entity = item.get("rcsb_polymer_entity") or {}
+        names = [entity.get("pdbx_description")]
+        names.extend(alias.get("name") for alias in entity.get("rcsb_macromolecular_names_combined") or [])
+        if matches(query, seq, names):
             refs = item["rcsb_polymer_entity_container_identifiers"]["reference_sequence_identifiers"]
             parents = sorted({r["database_accession"] for r in refs or [] if r["database_name"] == "UniProt"})
             rows.append(dict(source="pdb", id=item["rcsb_id"], sequence=seq, organism=query["organism"],

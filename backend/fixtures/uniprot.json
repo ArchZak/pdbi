@@ -1,10 +1,10 @@
 [
   [
-    {"id":"DEMO-U1","organism":9606,"sequence":"MA CDEFG"},
-    {"id":"DEMO-MOUSE","organism":10090,"sequence":"MACDEFG"}
+    {"id":"DEMO-U1","names":["Hemoglobin subunit alpha", "Alpha globin"],"organism":9606,"sequence":"MA CDEFG"},
+    {"id":"DEMO-MOUSE","names":["Hemoglobin subunit beta"],"organism":10090,"sequence":"MACDEFG"}
   ],
   [
-    {"id":"DEMO-U2","organism":9606,"sequence":"WACDW"},
-    {"id":"DEMO-OTHER","organism":9606,"sequence":"MQQQQ"}
+    {"id":"DEMO-U2","names":["Fixture carrier"],"organism":9606,"sequence":"WACDW"},
+    {"id":"DEMO-OTHER","names":["Hemoglobin subunit beta"],"organism":9606,"sequence":"MQQQQ"}
   ]
 ]

@@ -12,10 +12,11 @@ async function api(path, method = "GET", data, headers = {}) {
   if (!response.ok) throw new Error(Object.values(body.fields || {}).join(". ") || body.error || "Request failed");
   return body;
 }
-function fields() {return {organism: Number($("organism").value), motif: $("motif").value};}
+function fields() {return {organism: Number($("organism").value), motif: $("motif").value, protein_name: $("protein_name").value};}
 function fill(query) {
   $("organism").value = query.organism;
-  $("motif").value = query.motif;
+  $("motif").value = query.motif || "";
+  $("protein_name").value = query.protein_name || "";
 }
 $("wizard").onsubmit = async event => {
   event.preventDefault();
@@ -35,7 +36,8 @@ async function watch(path) {
     const run = await api(path);
     if (active !== path) return;
     $("status").textContent = {complete:"Complete",needs_resume:"Needs resume",running:"Running"}[run.status];
-    $("detail").textContent = "Taxon " + run.query.organism + " · Motif " + run.query.motif;
+    $("detail").textContent = ["Taxon " + run.query.organism, run.query.protein_name && "Name " + run.query.protein_name,
+      run.query.motif && "Motif " + run.query.motif].filter(Boolean).join(" · ");
     for (const [name, src] of Object.entries(run.sources)) {
       $(name).textContent = src.pages_completed + " pages · " + (src.complete ? "Complete" : src.paused ? "Paused" : "In progress");
     }
@@ -52,9 +54,9 @@ $("manual").onsubmit = async event => {
   try {
     const raw = fields();
     const query = (await api("/api/query/validate", "POST", raw)).query;
-    if (raw.motif !== query.motif) {
+    if (raw.motif !== (query.motif || "") || raw.protein_name !== (query.protein_name || "")) {
       fill(query);
-      return message("run-msg", "Motif normalized. Review it and click Run query to confirm.");
+      return message("run-msg", "Query normalized. Review it and click Run query to confirm.");
     }
     const signature = JSON.stringify(query);
     if (submission?.signature !== signature) submission = {signature, key: crypto.randomUUID()};
