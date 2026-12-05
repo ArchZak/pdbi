@@ -61,3 +61,12 @@ module "query_api" {
   queue_arns = [module.ingestion_queue.arn, module.export_queue.arn]
   dead       = { ingest = module.ingestion_dead_letter_queue.arn, csv = module.export_dead_letter_queue.arn }
 }
+
+module "monitoring" {
+  count             = var.alert_email != null && var.query_auth != null ? 1 : 0
+  source            = "./components/monitoring"
+  name              = var.name
+  email             = var.alert_email
+  api_id            = module.query_api[0].api_id
+  health_dimensions = module.query_api[0].health_dimensions
+}

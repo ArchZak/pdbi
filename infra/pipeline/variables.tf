@@ -41,3 +41,9 @@ variable "query_auth" {
   }
   default = null
 }
+
+variable "alert_email" {
+  description = "Enable browser-stack monitoring and send alarms to this SNS subscriber."
+  type        = string
+  default     = null
+}

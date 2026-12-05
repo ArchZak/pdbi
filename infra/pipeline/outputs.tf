@@ -13,3 +13,5 @@ output "ingest_queue_url" {
 output "query_api_url" {
   value = one(module.query_api[*].url)
 }
+
+output "dashboard" { value = one(module.monitoring[*].dashboard) }
