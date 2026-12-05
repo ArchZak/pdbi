@@ -18,7 +18,7 @@ class KeyConflict(Exception):
     pass
 
 
-LIMITS = {"queries": 3, "reads": 60, "writes": 10, "polls": 180}
+LIMITS = {"queries": 3, "reads": 60, "writes": 10, "polls": 180, "wizard": 6}
 
 
 class Accounts:

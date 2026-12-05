@@ -12,7 +12,12 @@ from urllib.parse import parse_qsl
 import jwt
 from jwt import PyJWKClient
 
+from botocore.exceptions import BotoCoreError, ClientError
+
+import bedrock_wizard
 import query_api
+from accounts import Accounts, Limited
+from pipeline import structured_query
 
 FRONTEND = Path(os.environ.get("PDBI_FRONTEND", Path(__file__).resolve().parent.parent / "frontend"))
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -35,9 +40,18 @@ def response(code, data):
             "body": json.dumps(data)}
 
 
+def wizard_provider(spec):
+    module, name = spec.split(":")
+    function = getattr(importlib.import_module(module), name)
+    if function is bedrock_wizard.draft:
+        return function
+    # Existing plug-ins take the current prompt as their only argument.
+    return lambda text, history: function(text)
+
+
 def dispatch(method, path, body, params, headers, claims, provider):
     if path == "/api/wizard/draft" and method == "POST":
-        if not claims.get("sub"):
+        if not claims.get("sub") or not claims.get("iss"):
             return response(401, {"error": "Sign in to draft a query"})
         try:
             data = json.loads(body)
@@ -46,7 +60,34 @@ def dispatch(method, path, body, params, headers, claims, provider):
         text = data.get("text") if isinstance(data, dict) else None
         if not isinstance(text, str) or not text.strip():
             return response(400, {"error": "Enter a query description"})
-        return response(200, provider(text))
+        history = data.get("history", [])
+        if len(text) > 2000 or not isinstance(history, list) or len(history) > 6:
+            return response(400, {"error": "Use up to 2,000 characters and six previous turns."})
+        for turn in history:
+            if (not isinstance(turn, dict) or set(turn) != {"text", "clarification"}
+                    or not all(isinstance(v, str) and v.strip() and len(v) <= 2000 for v in turn.values())):
+                return response(400, {"error": "Invalid wizard conversation"})
+        try:
+            Accounts({"issuer": claims["iss"], "subject": claims["sub"]}).reserve("wizard")
+        except Limited as exc:
+            result = response(429, {"error": "Wizard message limit reached"})
+            result["headers"]["Retry-After"] = str(exc.seconds)
+            return result
+        try:
+            fields = provider(text, history)
+            if isinstance(fields, dict) and set(fields) == {"clarification"}:
+                question = fields["clarification"]
+                if isinstance(question, str) and question.strip() and len(question) <= 2000:
+                    return response(200, fields)
+            if not isinstance(fields, dict):
+                raise ValueError("Expected wizard fields")
+            return response(200, structured_query(fields))
+        except (ValueError, KeyError, TypeError):
+            return response(502, {"error": "The wizard returned an invalid draft. Try rephrasing."})
+        except (BotoCoreError, ClientError) as exc:
+            code = exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__
+            logging.warning("Wizard provider unavailable (%s)", code)
+            return response(503, {"error": "Wizard unavailable. Retry or use the manual form."})
     return query_api.handler(api_event(method, path, body, params, headers, claims), None)
 
 
@@ -86,11 +127,11 @@ def application(env, start_response):
             if not 0 <= size <= 65536:
                 result = response(413, {"error": "Request body too large"})
             else:
-                module, func = os.environ.get("PDBI_WIZARD_PROVIDER", "wizard_provider:draft_query").split(":")
+                provider = wizard_provider(os.environ.get("PDBI_WIZARD_PROVIDER", "bedrock_wizard:draft"))
                 result = dispatch(method, path, env["wsgi.input"].read(size).decode(),
                                   dict(parse_qsl(env.get("QUERY_STRING", ""))),
                                   {"Idempotency-Key": env.get("HTTP_IDEMPOTENCY_KEY", "")}, claims,
-                                  getattr(importlib.import_module(module), func))
+                                  provider)
     except jwt.InvalidTokenError:
         result = response(401, {"error": "Sign in again"})
     except Exception:

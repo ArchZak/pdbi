@@ -21,3 +21,5 @@ Read docs/GLOSSARY.md and docs/adr before changing query semantics, recovery, or
 Use `pixi run dev` for the loopback fixture UI. Keep wizard providers server-side and draft-only. The dev server substitutes fixture page retrieval and routes review, submission, and downloads through the shared query API.
 
 Serve browser routes through the JWT-authorized gateway and private ECS service. Enforce account quotas by verified issuer/subject in DynamoDB. Keep history removal independent of saved results and idempotency receipts. Use Alice and Bob in the local workspace for ownership tests.
+
+The ECS wizard uses Bedrock Converse. Keep drafts server-validated, conversational context transient, and wizard message quotas independent of query submission. Use the offline provider in automated tests.

@@ -14,7 +14,7 @@ variable "image_uri" {
 
 variable "user_limits" {
   description = "Maximum per-user operations in a rolling 60-second window."
-  type        = object({ queries = number, reads = number, writes = number, polls = number })
+  type        = object({ queries = number, reads = number, writes = number, polls = number, wizard = optional(number, 6) })
   default     = { queries = 3, reads = 60, writes = 10, polls = 180 }
   validation {
     condition     = alltrue([for v in values(var.user_limits) : v >= 1 && v <= 10000 && v == floor(v)])

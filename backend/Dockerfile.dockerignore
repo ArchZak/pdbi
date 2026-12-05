@@ -13,3 +13,4 @@ backend/**
 !backend/wizard_provider.py
 !frontend/
 !frontend/*
+!backend/bedrock_wizard.py

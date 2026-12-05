@@ -12,18 +12,34 @@ function fill(query) {
   $("motif").value = query.motif || "";
   $("protein_name").value = query.protein_name || "";
 }
+let wizardHistory = [];
+$("reset-wizard").onclick = () => {
+  wizardHistory = [];
+  $("prompt").value = "";
+  message("draft-msg", "");
+  $("prompt").focus();
+};
 $("wizard").onsubmit = async event => {
   event.preventDefault();
   const button = event.submitter;
   button.disabled = true;
   try {
-    const draft = await api("/api/wizard/draft", "POST", {text: $("prompt").value});
-    if (draft.clarification) return message("draft-msg", draft.clarification);
+    $("reset-wizard").disabled = true;
+    const text = $("prompt").value;
+    const draft = await api("/api/wizard/draft", "POST", {text, history: wizardHistory});
+    if (draft.clarification) {
+      wizardHistory.push({text, clarification: draft.clarification});
+      wizardHistory = wizardHistory.slice(-6);
+      $("prompt").value = "";
+      $("prompt").focus();
+      return message("draft-msg", draft.clarification);
+    }
+    wizardHistory = [];
     fill((await api("/api/query/validate", "POST", draft)).query);
     message("draft-msg", "Draft ready. Review the fields below.");
     $("organism").focus();
   } catch (err) {message("draft-msg", err.message, true);}
-  finally {button.disabled = false;}
+  finally {button.disabled = false; $("reset-wizard").disabled = false;}
 };
 async function watch(path) {
   while (active === path) {

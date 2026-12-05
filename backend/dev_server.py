@@ -1,6 +1,5 @@
 """Local development host for the query API and fixture-backed workers."""
 import argparse
-import importlib
 import json
 import logging
 import os
@@ -14,10 +13,11 @@ from urllib.parse import parse_qsl, urlsplit
 import boto3
 from moto import mock_aws
 
+import bedrock_wizard
 import cloud_exports
 import query_api
 from accounts import create_local_table
-from web_app import ASSETS, dispatch
+from web_app import ASSETS, dispatch, wizard_provider
 from cloud_ingest import Ingestion
 from pipeline import matches, normalize
 
@@ -152,12 +152,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument("--bedrock", action="store_true", help="Use the real model with local fixture searches")
     args = parser.parse_args()
-    module, func = os.environ.get("PDBI_WIZARD_PROVIDER", "wizard_provider:draft_query").split(":")
-    provider = getattr(importlib.import_module(module), func)
+    provider = wizard_provider(os.environ.get("PDBI_WIZARD_PROVIDER", "wizard_provider:draft_query"))
+    if args.bedrock:
+        provider = bedrock_wizard.draft
+    live_model = provider is bedrock_wizard.draft
+    if live_model:
+        bedrock_wizard.client()  # Bind the real login before Moto installs fixture credentials.
     os.environ.update(AWS_DEFAULT_REGION="us-east-1", AWS_ACCESS_KEY_ID="testing",
                       AWS_SECRET_ACCESS_KEY="testing", AWS_EC2_METADATA_DISABLED="true")
-    with mock_aws(), LocalServer(("127.0.0.1", args.port), Handler) as server:
+    passthrough = {"services": ["bedrockruntime"] if live_model else []}
+    with mock_aws(config={"core": {"passthrough": passthrough}}), LocalServer(("127.0.0.1", args.port), Handler) as server:
         server.setup_workers(provider)
         url = f"http://127.0.0.1:{server.server_port}"
         print(f"pdbi local workspace: {url}", flush=True)

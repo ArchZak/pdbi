@@ -1,3 +1,7 @@
+locals {
+  wizard_profile = "arn:aws:bedrock:us-east-1:${data.aws_caller_identity.current.account_id}:inference-profile/us.amazon.nova-2-lite-v1:0"
+}
+
 module "logs" {
   source         = "../../modules/aws/cloudwatch_logs"
   name           = "/ecs/${var.name}-web"
@@ -19,6 +23,13 @@ module "task_role" {
   principal  = "ecs-tasks.amazonaws.com"
   use_inline = true
   policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = "bedrock:InvokeModel", Resource = local.wizard_profile },
+    {
+      Effect    = "Allow"
+      Action    = "bedrock:InvokeModel"
+      Resource  = "arn:aws:bedrock:us-*::foundation-model/amazon.nova-2-lite-v1:0"
+      Condition = { StringEquals = { "bedrock:InferenceProfileArn" = local.wizard_profile } }
+    },
     { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:DeleteItem"], Resource = var.table_arn },
     { Effect = "Allow", Action = "s3:ListBucket", Resource = var.bucket_arn },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json"] : "${var.bucket_arn}/runs/*/${key}"] },

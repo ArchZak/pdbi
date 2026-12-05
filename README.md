@@ -26,9 +26,28 @@ shared query API, and processes fixture pages through the ingestion and export
 workers with Moto DynamoDB, S3, and SQS. Local downloads stream the saved object after
 the API verifies access. No AWS account or model key is required.
 
+### Run the real wizard locally
+
+Run `pixi run -e test python backend/dev_server.py --bedrock --open` after signing
+in with the AWS CLI. The model uses your SDK profile (the default profile unless
+you set `AWS_PROFILE`) and invokes the US Nova 2 Lite inference profile from
+us-east-1. Model calls incur Bedrock inference charges. Account, queue, and
+search data still use local fixtures. Plain `pixi run dev` uses the offline wizard.
+
+Sign in as Alice, enter “Find hemoglobin”, then answer “Human”. Review taxon
+9606 and protein name hemoglobin before clicking Run. Clarifications use up
+to six previous exchanges in page memory. Start over, reloading, and signing
+out discard the conversation. Each account gets six wizard messages per rolling
+minute independently of the three confirmed runs. Each model reply is capped
+at 384 tokens. A model outage leaves the manual form available.
+
+On ECS the real wizard is the default. The frontend task role grants model
+invocation through the specified inference profile. Tasks need HTTPS access
+to the us-east-1 Bedrock Runtime endpoint.
+
 ### Plug in a wizard
 
-The server loads `wizard_provider:draft_query` by default. To use your own
+The offline fixture server loads `wizard_provider:draft_query`. To use your own
 Python function, set `PDBI_WIZARD_PROVIDER=my_module:draft_query` when starting
 the server. Place the module in `backend/` or on the Python import path. The function accepts a
 plain string and returns either `{"organism": 9606, "motif": "ACD"}` or

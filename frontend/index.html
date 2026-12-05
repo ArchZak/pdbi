@@ -8,8 +8,8 @@
 <div id="cognito-accounts" hidden><button id="login" class="primary">Sign in</button> <button id="register">Create account</button><p>Use “Forgot password” on the sign-in screen to reset your password.</p></div>
 <p id="login-msg" role="status"></p></section><div id="workspace" hidden><div class="intro"><h1>Protein query</h1><p>Search UniProt and PDB by organism, protein name, and sequence motif.</p></div>
 <div class="layout"><section class="card"><h2>Query builder</h2>
-<form id="wizard"><label for="prompt">Describe your query</label><textarea id="prompt" rows="2" required>Find human proteins containing ACD</textarea>
-<button class="secondary" type="submit">Draft with wizard</button><p id="draft-msg" role="status"></p></form>
+<form id="wizard"><label for="prompt">Describe your query</label><textarea id="prompt" maxlength="2000" rows="2" required>Find human proteins containing ACD</textarea>
+<button class="secondary" type="submit">Draft with wizard</button> <button id="reset-wizard" type="button">Start over</button><p id="draft-msg" role="status"></p></form>
 <form id="manual"><h3>Review query</h3><p class="hint">Edit these fields directly or fill them with the wizard.</p>
 <div class="fields"><label>Organism taxon ID<input id="organism" inputmode="numeric" required value="9606"></label><label>Sequence motif<input id="motif" value="ACD" spellcheck="false"></label><label>Protein name<input id="protein_name" placeholder="e.g. hemoglobin"></label></div>
 <p class="hint">Enter a protein name, a motif, or both. Sources: UniProt and PDB.</p>
