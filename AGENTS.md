@@ -23,3 +23,5 @@ Use `pixi run dev` for the loopback fixture UI. Keep wizard providers server-sid
 Serve browser routes through the JWT-authorized gateway and private ECS service. Enforce account quotas by verified issuer/subject in DynamoDB. Keep history removal independent of saved results and idempotency receipts. Use Alice and Bob in the local workspace for ownership tests.
 
 The ECS wizard uses Bedrock Converse. Keep drafts server-validated, conversational context transient, and wizard message quotas independent of query submission. Use the offline provider in automated tests.
+
+Run Terraform checks from the repo root with `terraform fmt -recursive -check infra`. Initialize and validate infra/bootstrap, infra/pipeline, and infra/environment, then run `terraform -chdir=infra/environment test` for mocked environment plans. Keep the first deployment manual and promote only a dev-verified image digest. See docs/deployment.md.

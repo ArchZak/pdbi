@@ -232,3 +232,8 @@ first CSV request returns `not_requested`.
 
 An unknown run and another user's run both return 404. Older, ownerless CLI runs
 remain accessible through the trusted pipeline tools. Account history indexes new browser submissions by owner and run ID. Local API tests use API Gateway event fixtures and Moto.
+
+## Deploy and monitor
+
+Follow the [deployment guide](docs/deployment.md) for the first manual deployment,
+GitHub OIDC releases, dev-to-prod promotion, dashboards, and email alerts.

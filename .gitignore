@@ -223,3 +223,9 @@ __marimo__/
 .terraform/
 *.tfstate
 *.tfstate.*
+
+# Local deployment configuration and saved plans
+*.auto.tfvars
+*.tfplan
+ops/alert-email.local
+infra/bootstrap/backend_override.tf
