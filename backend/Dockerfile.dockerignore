@@ -14,3 +14,4 @@ backend/**
 !frontend/
 !frontend/*
 !backend/bedrock_wizard.py
+!backend/notifications.py

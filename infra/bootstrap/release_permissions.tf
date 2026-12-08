@@ -1,4 +1,4 @@
-# Operators provision infrastructure. CI can roll out revisions to its own running app.
+# Release jobs can roll out images and provision supported dev resources.
 resource "aws_iam_role_policy" "release" {
   for_each = aws_iam_role.release
   role     = each.value.id
@@ -24,7 +24,15 @@ resource "aws_iam_role_policy" "release" {
     { Effect = "Allow", Action = ["ecr:DescribeImages", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource = aws_ecr_repository.app.arn }
     ], each.key == "dev" ? [
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
+    { Effect = "Allow", Action = ["sns:CreateTopic", "sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:TagResource"], Resource = "arn:aws:sns:us-east-1:${local.account}:pdbi-dev-*" },
     { Effect = "Allow", Action = ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage"], Resource = aws_ecr_repository.app.arn },
     { Effect = "Allow", Action = ["ssm:PutParameter"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/pdbi/dev/verified-release" }
+    ] : [], each.key == "dev" ? [
+    { Effect = "Allow", Action = "lambda:UpdateFunctionConfiguration", Resource = [
+      for suffix in ["ingest", "csv", "query-api"] : "arn:aws:lambda:us-east-1:${local.account}:function:pdbi-dev-${suffix}"
+    ] }
+    ] : [], each.key == "dev" && var.dev_query_api_id != null ? [
+    { Effect = "Allow", Action = "apigateway:POST", Resource = "arn:aws:apigateway:us-east-1::/apis/${var.dev_query_api_id}/routes" },
+    { Effect = "Allow", Action = "apigateway:GET", Resource = "arn:aws:apigateway:us-east-1::/apis/${var.dev_query_api_id}/routes/*" }
   ] : []) })
 }

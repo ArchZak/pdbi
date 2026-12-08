@@ -35,3 +35,35 @@ class ReleasePlan(unittest.TestCase):
         for kind, actions in (("aws_iam_role", ["update"]), ("aws_lambda_function", ["create"])):
             self.assertFalse(permitted({"type": kind, "change": {
                 "before": {}, "after": {}, "actions": actions}}))
+
+    def test_dev_can_add_topics_and_authenticated_routes(self):
+        for kind, after in (
+            ("aws_sns_topic", {"name": "pdbi-dev-runs"}),
+            ("aws_apigatewayv2_route", {
+                "route_key": "POST /api/notifications", "authorization_type": "JWT",
+                "authorization_scopes": ["pdbi/write"]}),
+        ):
+            change = {"actions": ["create"], "before": None, "after": after}
+            resource = {"type": kind, "change": change}
+            self.assertTrue(permitted(resource, dev=True))
+            self.assertFalse(permitted(resource))
+            change["actions"] = ["delete"]
+            self.assertFalse(permitted(resource, dev=True))
+        change["actions"] = ["create"]
+        after["authorization_type"] = "NONE"
+        self.assertFalse(permitted(resource, dev=True))
+
+    def test_dev_keeps_cognito_and_invite_only_configuration(self):
+        base = {"name": "web", "image": "old", "environment": [
+            {"name": "PDBI_INVITE_ONLY", "value": "true"}]}
+        updated = {"name": "web", "image": "new", "environment": base["environment"] + [
+            {"name": "NOTIFY_TOPIC_ARN", "value": "topic"}]}
+        change = {"actions": ["delete", "create"], "replace_paths": [["container_definitions"]],
+                  "before": {"container_definitions": json.dumps([base])},
+                  "after": {"container_definitions": json.dumps([updated])}}
+        resource = {"type": "aws_ecs_task_definition", "change": change}
+        self.assertTrue(permitted(resource, dev=True))
+        self.assertFalse(permitted(resource))
+        updated["environment"] = [{"name": "PDBI_INVITE_ONLY", "value": "false"}]
+        change["after"]["container_definitions"] = json.dumps([updated])
+        self.assertFalse(permitted(resource, dev=True))

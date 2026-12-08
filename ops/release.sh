@@ -53,9 +53,9 @@ if [[ $mode == provision ]]; then
   read -r -p "Apply the displayed $environment infrastructure plan? [yes/no] " confirmation
   [[ $confirmation == yes ]]
 else
-  # Infrastructure changes are reviewed separately by an operator with provisioning privileges.
+  # The plan check allows supported dev infrastructure and keeps production image-only.
   "${tf[@]}" plan -refresh=false -lock-timeout=5m -out="$tmp/plan"
-  "${tf[@]}" show -json "$tmp/plan" | python3 ops/check_release_plan.py
+  "${tf[@]}" show -json "$tmp/plan" | python3 ops/check_release_plan.py --environment "$environment"
 fi
 "${tf[@]}" apply -input=false -lock-timeout=5m "$tmp/plan"
 url=$("${tf[@]}" output -raw url)
