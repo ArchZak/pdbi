@@ -40,7 +40,7 @@ resource "aws_iam_role" "release" {
     Effect = "Allow", Action = "sts:AssumeRoleWithWebIdentity", Principal = { Federated = local.provider_arn }
     Condition = { StringEquals = {
       "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-      "token.actions.githubusercontent.com:sub" = "repo:ArchZak/pdbi:environment:${each.key}"
+      "token.actions.githubusercontent.com:sub" = "repo:ArchZak@170771496/pdbi@1442471360:environment:${each.key}"
     } }
   }] })
 }

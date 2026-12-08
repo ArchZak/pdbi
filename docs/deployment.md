@@ -29,7 +29,7 @@ terraform -chdir=infra/bootstrap init -migrate-state
 terraform -chdir=infra/bootstrap output release_roles
 ```
 
-Create GitHub environments named `dev` and `prod` in ArchZak/pdbi. Restrict deployments in **both** environments to the `main` branch before assigning the roles. The AWS trust policies match the repository and environment OIDC subject. Set the environment variable `PDBI_RELEASE_ROLE` in each environment to its corresponding bootstrap output. Use GitHub environment variables, not AWS access keys. Make the Check workflow a required branch check if main is protected.
+Create GitHub environments named `dev` and `prod` in ArchZak/pdbi. Restrict deployments in **both** environments to the `main` branch before assigning the roles. The AWS trust policies match the repository’s immutable OIDC subject and the environment name. Set the environment variable `PDBI_RELEASE_ROLE` in each environment to its corresponding bootstrap output. Use GitHub environment variables, not AWS access keys. Make the Check workflow a required branch check if main is protected.
 
 ## First deployment
 
