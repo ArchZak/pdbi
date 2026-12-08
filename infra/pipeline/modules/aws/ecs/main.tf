@@ -3,6 +3,7 @@ resource "aws_ecs_cluster" "app" { name = var.name }
 resource "aws_ecs_task_definition" "web" {
   family                   = var.name
   requires_compatibilities = ["FARGATE"]
+  skip_destroy             = true
   network_mode             = "awsvpc"
   cpu                      = "512"
   memory                   = "1024"

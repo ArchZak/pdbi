@@ -72,3 +72,5 @@ approved user and adding them to the `pdbi-dev-testers` group. Users who sign in
 before receiving membership must sign out and sign back in for a fresh token.
 The CloudFront sign-in screen is public. The backend checks group membership
 before serving account, history, wizard, or query routes.
+
+The ECS task definition retains old revisions for rollback. The release role does not deregister them.
