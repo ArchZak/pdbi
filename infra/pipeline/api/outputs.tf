@@ -1,5 +1,5 @@
 output "url" {
-  value = module.query_gateway.url
+  value = module.browser_edge.url
 }
 
 output "api_id" { value = module.query_gateway.id }

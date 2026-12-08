@@ -4,7 +4,7 @@ output "listener_arn" {
 
 output "target_group_arn" {
   value      = aws_lb_target_group.app.arn
-  depends_on = [aws_lb_listener.app]
+  depends_on = [aws_lb_listener_rule.edge]
 }
 
 output "health_dimensions" {

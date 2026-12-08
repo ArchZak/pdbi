@@ -6,7 +6,7 @@ from unittest.mock import patch
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from web_app import claims_for
+from web_app import application, claims_for
 
 
 class AccessTokens(unittest.TestCase):
@@ -26,3 +26,14 @@ class AccessTokens(unittest.TestCase):
                     auth(dict(base, **change))
             with self.assertRaises(jwt.InvalidTokenError):
                 auth(base, wrong)
+
+class StaticAssets(unittest.TestCase):
+    def test_scripts_are_cacheable_and_the_page_revalidates(self):
+        def cache_header(path):
+            seen = {}
+            application({"REQUEST_METHOD": "GET", "PATH_INFO": path}, lambda status, headers: seen.update(headers))
+            return seen["Cache-Control"]
+        self.assertEqual(cache_header("/"), "no-cache")
+        for path in ("/app.js", "/account.js", "/app.css"):
+            with self.subTest(path=path):
+                self.assertEqual(cache_header(path), "public, max-age=300")

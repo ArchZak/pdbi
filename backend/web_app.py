@@ -114,7 +114,8 @@ def application(env, start_response):
     try:
         if method == "GET" and path in ASSETS:
             name, kind = ASSETS[path]
-            result = {"statusCode": 200, "headers": {"Content-Type": kind, "Cache-Control": "no-cache"},
+            cache = "no-cache" if path == "/" else "public, max-age=300"
+            result = {"statusCode": 200, "headers": {"Content-Type": kind, "Cache-Control": cache},
                       "body": (FRONTEND / name).read_bytes()}
         elif method == "GET" and path == "/health":
             result = response(200, {"ready": True})
