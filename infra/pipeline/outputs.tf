@@ -15,3 +15,5 @@ output "query_api_url" {
 }
 
 output "dashboard" { value = one(module.monitoring[*].dashboard) }
+
+output "frontend_url" { value = one(module.query_api[*].frontend_url) }

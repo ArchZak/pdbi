@@ -8,7 +8,7 @@ resource "aws_iam_role_policy" "release" {
       "${aws_s3_bucket.state.arn}/${each.key}/terraform.tfstate", "${aws_s3_bucket.state.arn}/${each.key}/terraform.tfstate.tflock"
     ] },
     { Effect = "Allow", Action = "s3:DeleteObject", Resource = "${aws_s3_bucket.state.arn}/${each.key}/terraform.tfstate.tflock" },
-    { Effect = "Allow", Action = ["ec2:DescribeAvailabilityZones", "ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"], Resource = "*" },
+    { Effect = "Allow", Action = ["cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "ec2:DescribeAvailabilityZones", "ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"], Resource = "*" },
     { Effect = "Allow", Action = ["ecs:DeregisterTaskDefinition", "ecs:ListTagsForResource", "ecs:TagResource"], Resource = "arn:aws:ecs:us-east-1:${local.account}:task-definition/pdbi-${each.key}-web:*" },
     { Effect = "Allow", Action = ["ecs:UpdateService", "ecs:DescribeServices"], Resource = "arn:aws:ecs:us-east-1:${local.account}:service/pdbi-${each.key}-web/pdbi-${each.key}-web" },
     { Effect = "Allow", Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:ListTags", "lambda:ListVersionsByFunction", "lambda:GetFunctionCodeSigningConfig", "lambda:GetFunctionConcurrency", "lambda:GetFunctionRecursionConfig"], Resource = [

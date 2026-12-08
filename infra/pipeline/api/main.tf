@@ -26,13 +26,19 @@ module "internal_load_balancer" {
   security_group_id = module.web_security_groups.lb_id
 }
 
+module "frontend_cdn" {
+  source      = "../components/frontend_cdn"
+  name        = var.name
+  gateway_url = module.query_gateway.url
+}
+
 module "browser_login" {
   source       = "../components/browser_login"
   name         = var.name
   issuer       = var.auth.issuer
   audience     = var.auth.audience
   domain       = var.auth.domain
-  callback_url = module.query_gateway.url
+  callback_url = module.frontend_cdn.url
 }
 
 module "query_gateway" {
