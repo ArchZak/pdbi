@@ -22,7 +22,7 @@ from pipeline import structured_query
 FRONTEND = Path(os.environ.get("PDBI_FRONTEND", Path(__file__).resolve().parent.parent / "frontend"))
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/account.js": ("account.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
-RESOURCE = re.compile(r"(/api/(?:query|history))/([0-9a-f-]{36})(/resume|/download)?$")
+RESOURCE = re.compile(r"(/api/(?:query|history))/([0-9a-f-]{36})(/resume|/stop|/download)?$")
 
 
 def api_event(method, path, body, params, headers, claims):

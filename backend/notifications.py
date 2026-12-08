@@ -19,6 +19,8 @@ def available():
 
 
 def pending(state):
+    if state.get("stopped"):
+        return None
     if not state.get("owner") or "announced" not in state:
         return None
     if state["complete"]:

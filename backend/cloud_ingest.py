@@ -80,6 +80,7 @@ class Ingestion:
             return
         pending = [s for s in SOURCES if not state["sources"][s]["complete"]]
         if state.get("finalize_paused") or any(state["sources"][s]["paused"] for s in pending):
+            state.pop("stopped", None)
             for source in pending:
                 progress = state["sources"][source]
                 if progress["paused"]:
@@ -91,6 +92,20 @@ class Ingestion:
             self.send(run, source, state["sources"][source])
         if not pending:
             self.send(run, "finalize", dict(initial(), generation=state.get("finalize_generation", 0)))
+
+
+    def stop(self, run):
+        state, etag = self.read_json(run, "query.json")
+        if state["complete"]:
+            return False
+        for progress in state["sources"].values():
+            if not progress["complete"]:
+                progress["paused"] = True
+        if all(p["complete"] for p in state["sources"].values()):
+            state["finalize_paused"] = True
+        state["stopped"] = True
+        self.s3.put_object(**self.object(run, "query.json"), Body=json.dumps(state), IfMatch=etag)
+        return True
 
 
     def announce(self, run):

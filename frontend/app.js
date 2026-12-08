@@ -48,18 +48,40 @@ $("wizard").onsubmit = async event => {
   } catch (err) {message("draft-msg", err.message, true);}
   finally {button.disabled = false; $("reset-wizard").disabled = false;}
 };
+
+const statusLabels = {complete: "Complete", needs_resume: "Needs resume", running: "Running", stopped: "Stopped"};
+
+function render(run) {
+  $("status").textContent = statusLabels[run.status] || run.status;
+  $("detail").textContent = ["Taxon " + run.query.organism, run.query.protein_name && "Name " + run.query.protein_name,
+    run.query.motif && "Motif " + run.query.motif].filter(Boolean).join(" · ");
+  for (const name of ["uniprot", "pdb"]) {
+    const src = run.sources[name];
+    $(name).textContent = src
+      ? src.pages_completed + " pages · " + (src.complete ? "Complete" : src.paused ? "Paused" : "In progress")
+      : "Waiting";
+  }
+  $("stop").hidden = run.status !== "running";
+  $("resume").hidden = !run.can_resume;
+  document.querySelectorAll("[data-format]").forEach(btn => btn.disabled = !run.can_download);
+}
+
+function resetRunPanel() {
+  $("status").textContent = "Loading";
+  $("uniprot").textContent = "Waiting";
+  $("pdb").textContent = "Waiting";
+  $("stop").hidden = true;
+  $("resume").hidden = true;
+  document.querySelectorAll("[data-format]").forEach(btn => btn.disabled = true);
+  message("download-msg", "");
+}
+
+
 async function watch(path) {
   while (active === path) {
     const run = await api(path);
     if (active !== path) return;
-    $("status").textContent = {complete:"Complete",needs_resume:"Needs resume",running:"Running"}[run.status];
-    $("detail").textContent = ["Taxon " + run.query.organism, run.query.protein_name && "Name " + run.query.protein_name,
-      run.query.motif && "Motif " + run.query.motif].filter(Boolean).join(" · ");
-    for (const [name, src] of Object.entries(run.sources)) {
-      $(name).textContent = src.pages_completed + " pages · " + (src.complete ? "Complete" : src.paused ? "Paused" : "In progress");
-    }
-    $("resume").hidden = !run.can_resume;
-    document.querySelectorAll("[data-format]").forEach(btn => btn.disabled = !run.can_download);
+    render(run);
     if (run.can_download || run.can_resume) return;
     await wait(1000);
   }
@@ -80,17 +102,35 @@ $("manual").onsubmit = async event => {
     const result = await api("/api/query", "POST", query, {"Idempotency-Key": submission.key});
     submission = undefined;
     active = result.status_url;
-    document.querySelectorAll("[data-format]").forEach(btn => btn.disabled = true);
+    resetRunPanel();
     message("run-msg", "Query submitted.");
-    message("download-msg", "");
     await watch(active);
     await loadHistory();
   } catch (err) {message("run-msg", err.message, true);}
   finally {button.disabled = false;}
 };
 $("resume").onclick = async () => {
-  try {await api(active + "/resume", "POST"); await watch(active);}
-  catch (err) {message("run-msg", err.message, true);}
+  const path = active;
+  try {
+    render(await api(path + "/resume", "POST"));
+    message("run-msg", "");
+    await watch(path);
+    await loadHistory();
+  } catch (err) {message("run-msg", err.message, true);}
+};
+$("stop").onclick = async () => {
+  const path = active;
+  const button = $("stop");
+  button.disabled = true;
+  try {
+    const run = await api(path + "/stop", "POST");
+    if (active === path) {
+      render(run);
+      message("run-msg", "Run stopped. Select Resume run to continue it.");
+    }
+    await loadHistory();
+  } catch (err) {message("run-msg", err.message, true);}
+  finally {button.disabled = false;}
 };
 for (const btn of document.querySelectorAll("[data-format]")) {
   btn.onclick = async () => {
@@ -116,8 +156,7 @@ for (const btn of document.querySelectorAll("[data-format]")) {
 
 async function openRun(runId) {
   active = "/api/query/" + runId;
-  document.querySelectorAll("[data-format]").forEach(b => b.disabled = true);
-  message("download-msg", "");
+  resetRunPanel();
   $("status").scrollIntoView({block:"center"});
   await watch(active);
 }

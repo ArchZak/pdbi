@@ -45,10 +45,12 @@ def summary(run, state):
     label = "running"
     if state["complete"]:
         label = "complete"
+    elif state.get("stopped"):
+        label = "stopped"
     elif paused:
         label = "needs_resume"
     return dict(run_id=run, query=state["query"], status=label, sources=sources,
-                can_resume=label == "needs_resume", can_download=state["complete"])
+                can_resume=label in ("needs_resume", "stopped"), can_download=state["complete"])
 
 
 def csv_request(worker, run, enqueue):
@@ -163,6 +165,13 @@ def handle(event):
         raise
     if state.get("owner") != owner:
         raise ApiError(404, "Unknown run")
+    if route == "POST /api/query/{run_id}/stop":
+        accounts.reserve("writes")
+        if state.get("dispatch_pending"):
+            raise ApiError(409, "Run is still starting. Try again in a moment")
+        if not worker.stop(run):
+            raise ApiError(409, "Run is already complete")
+        return 202, summary(run, worker.read_json(run, "query.json")[0])
     if route == "GET /api/query/{run_id}":
         return 200, summary(run, state)
     if route == "POST /api/query/{run_id}/resume":
