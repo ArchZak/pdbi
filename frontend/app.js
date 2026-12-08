@@ -2,6 +2,13 @@ import {api, initializeAccount} from "/account.js";
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let submission, active;
+const openKey = "pdbi-open";
+const linked = new URLSearchParams(location.search).get("run");
+if (linked) {
+  // Notification emails link to /?run=<id>; keep it across the sign-in redirect.
+  if (/^[0-9a-f-]{36}$/.test(linked)) sessionStorage.setItem(openKey, linked);
+  history.replaceState(null, "", "/");
+}
 function message(id, text, error = false) {
   $(id).textContent = text;
   $(id).classList.toggle("error", error);
@@ -107,6 +114,35 @@ for (const btn of document.querySelectorAll("[data-format]")) {
   };
 }
 
+async function openRun(runId) {
+  active = "/api/query/" + runId;
+  document.querySelectorAll("[data-format]").forEach(b => b.disabled = true);
+  message("download-msg", "");
+  $("status").scrollIntoView({block:"center"});
+  await watch(active);
+}
+
+function showNotify(state) {
+  $("notify").hidden = !state.available && state.status === "off";
+  $("notify-toggle").checked = state.status !== "off";
+  message("notify-msg", {
+    off: "",
+    pending: "Confirm the subscription email sent to " + state.email + " (check spam too). Emails start after you confirm.",
+    on: "Run emails go to " + state.email + "."
+  }[state.status]);
+}
+async function loadNotify() {
+  try {showNotify(await api("/api/notifications"));}
+  catch (err) {$("notify").hidden = false; message("notify-msg", err.message, true);}
+}
+$("notify-toggle").onchange = async () => {
+  const box = $("notify-toggle");
+  box.disabled = true;
+  try {showNotify(await api("/api/notifications", box.checked ? "POST" : "DELETE"));}
+  catch (err) {box.checked = !box.checked; message("notify-msg", err.message, true);}
+  finally {box.disabled = false;}
+};
+
 let nextCursor;
 async function loadHistory(more = false) {
   try {
@@ -122,13 +158,7 @@ async function loadHistory(more = false) {
       info.textContent = new Date(item.submitted_ms).toLocaleString() + " · " + item.status.replaceAll("_", " ");
       row.append(title, info);
       for (const [label, action] of [
-        ["Open", async () => {
-          active = "/api/query/" + item.run_id;
-          document.querySelectorAll("[data-format]").forEach(b => b.disabled = true);
-          message("download-msg", "");
-          $("status").scrollIntoView({block:"center"});
-          await watch(active);
-        }],
+        ["Open", () => openRun(item.run_id)],
         ["Run again", () => {
           submission = undefined;
           fill(item.query);
@@ -154,7 +184,14 @@ async function loadHistory(more = false) {
 }
 $("refresh-history").onclick = () => loadHistory();
 $("more-history").onclick = () => loadHistory(true);
-initializeAccount().then(ready => {if (ready) loadHistory();}).catch(err => {
+initializeAccount().then(ready => {
+  if (!ready) return;
+  loadHistory();
+  loadNotify();
+  const pending = sessionStorage.getItem(openKey);
+  sessionStorage.removeItem(openKey);
+  if (pending) openRun(pending).catch(err => message("run-msg", err.message, true));
+}).catch(err => {
   $("signin").hidden = false;
   message("login-msg", err.message, true);
 });

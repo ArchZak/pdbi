@@ -1,4 +1,6 @@
 locals {
+  pool_parts     = regex("^https://cognito-idp\\.([a-z0-9-]+)\\.amazonaws\\.com/([^/]+)$", var.issuer)
+  user_pool_arn  = "arn:aws:cognito-idp:${local.pool_parts[0]}:${data.aws_caller_identity.current.account_id}:userpool/${local.pool_parts[1]}"
   wizard_profile = "arn:aws:bedrock:us-east-1:${data.aws_caller_identity.current.account_id}:inference-profile/us.amazon.nova-2-lite-v1:0"
 }
 
@@ -34,7 +36,10 @@ module "task_role" {
     { Effect = "Allow", Action = "s3:ListBucket", Resource = var.bucket_arn },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json"] : "${var.bucket_arn}/runs/*/${key}"] },
     { Effect = "Allow", Action = "s3:GetObject", Resource = [for fmt in ["csv", "parquet"] : "${var.bucket_arn}/runs/*/result.${fmt}"] },
-    { Effect = "Allow", Action = "sqs:SendMessage", Resource = var.queue_arns }
+    { Effect = "Allow", Action = "sqs:SendMessage", Resource = var.queue_arns },
+    { Effect = "Allow", Action = "sns:Subscribe", Resource = var.notify_topic_arn },
+    { Effect = "Allow", Action = ["sns:Unsubscribe", "sns:GetSubscriptionAttributes"], Resource = "${var.notify_topic_arn}:*" },
+    { Effect = "Allow", Action = "cognito-idp:AdminGetUser", Resource = local.user_pool_arn }
   ] })
   managed_policies = []
 }
@@ -56,7 +61,8 @@ module "ecs" {
       RESULT_BUCKET    = var.bucket, INGEST_QUEUE_URL = var.queues.ingest, CSV_QUEUE_URL = var.queues.csv,
       ACCOUNT_TABLE    = var.table_name, COGNITO_DOMAIN = var.domain,
       COGNITO_ISSUER   = var.issuer, COGNITO_CLIENT_ID = var.client_id,
-      PDBI_INVITE_ONLY = tostring(var.invite_only)
+      PDBI_INVITE_ONLY = tostring(var.invite_only),
+      NOTIFY_TOPIC_ARN = var.notify_topic_arn
     }, { for k, v in var.limits : "LIMIT_${upper(k)}" => tostring(v) }) : { name = k, value = v }],
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group = module.logs.name, awslogs-region = data.aws_region.current.region, awslogs-stream-prefix = "web"

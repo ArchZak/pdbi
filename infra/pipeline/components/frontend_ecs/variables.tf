@@ -59,3 +59,6 @@ variable "client_id" {
 }
 
 variable "invite_only" { type = bool }
+variable "notify_topic_arn" {
+  type = string
+}

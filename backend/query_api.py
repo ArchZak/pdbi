@@ -10,7 +10,9 @@ from botocore.exceptions import ClientError
 from accounts import Accounts, KeyConflict, Limited
 from cloud_ingest import Ingestion, status
 from pipeline import InvalidQuery, structured_query
+import notifications
 
+email_lookup = notifications.verified_email
 
 class ApiError(Exception):
     def __init__(self, code, message, fields=None):
@@ -71,6 +73,24 @@ def csv_request(worker, run, enqueue):
     return "preparing"
 
 
+
+
+def notification_route(route, accounts, claims):
+    subscriptions = notifications.Subscriptions(accounts, lookup=email_lookup)
+    if route == "GET /api/notifications":
+        accounts.reserve("reads")
+        return 200, subscriptions.status()
+    accounts.reserve("writes")
+    if route == "DELETE /api/notifications":
+        return 200, subscriptions.disable()
+    if not notifications.available():
+        raise ApiError(409, "Email notifications are not configured for this deployment")
+    result = subscriptions.enable(claims)
+    if result is None:
+        raise ApiError(409, "Verify your account email before turning on notifications")
+    return 200, result
+
+
 def handle(event):
     claims = (event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims") or {})
     if not claims.get("iss") or not claims.get("sub"):
@@ -99,6 +119,8 @@ def handle(event):
             else:
                 item["status"] = summary(item["run_id"], state)["status"]
         return 200, {"items": items, "next_cursor": following}
+    if route in ("GET /api/notifications", "POST /api/notifications", "DELETE /api/notifications"):
+        return notification_route(route, accounts, claims)
     if route == "POST /api/query":
         query = validate(event)
         headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
@@ -207,6 +229,8 @@ def record_dead_letter(worker, record):
         state["state"] = "needs_retry"
     else:
         name = "query.json"
+        if notifications.pending(worker.read_json(run, name)[0]):
+            worker.announce(run)
         state, etag = worker.read_json(run, name)
         if state["complete"]:
             return
@@ -229,6 +253,8 @@ def record_dead_letter(worker, record):
             else:
                 return
     worker.s3.put_object(**worker.object(run, name), Body=json.dumps(state), IfMatch=etag)
+    if name == "query.json":
+        worker.announce(run)
 
 
 def entrypoint(event, context):

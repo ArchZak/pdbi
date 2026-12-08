@@ -20,8 +20,16 @@ from accounts import create_local_table
 from web_app import ASSETS, dispatch, wizard_provider
 from cloud_ingest import Ingestion
 from pipeline import matches, normalize
+import notifications
 
 BACKEND = Path(__file__).resolve().parent
+
+def log_email(publish):
+    def wrapper(run, state, event):
+        publish(run, state, event)
+        subject, body = notifications.message(run, state, event)
+        print(f"\n--- email to {state['owner']['subject']}@example.test (if subscribed): {subject}\n{body}\n---", flush=True)
+    return wrapper
 
 
 class FixtureIngestion(Ingestion):
@@ -48,6 +56,10 @@ class LocalServer(ThreadingHTTPServer):
         os.environ.update(RESULT_BUCKET=bucket, INGEST_QUEUE_URL=queue, CSV_QUEUE_URL=csv,
                           CSV_DLQ_ARN="local-csv-dlq", ACCOUNT_TABLE="pdbi-local-accounts")
         create_local_table()
+        topic = boto3.client("sns").create_topic(Name="pdbi-local-runs")["TopicArn"]
+        os.environ[notifications.TOPIC] = topic
+        query_api.email_lookup = lambda claims: f"{claims['sub']}@example.test"
+        notifications.publish = log_email(notifications.publish)
         self.worker = FixtureIngestion(bucket, queue)
         self.worker.s3.create_bucket(Bucket=bucket)
         self.queues = [(queue, "local-ingest-dlq"), (csv, "local-csv-dlq")]
@@ -166,6 +178,7 @@ def main():
     with mock_aws(config={"core": {"passthrough": passthrough}}), LocalServer(("127.0.0.1", args.port), Handler) as server:
         server.setup_workers(provider)
         url = f"http://127.0.0.1:{server.server_port}"
+        os.environ["APP_URL"] = url
         print(f"pdbi local workspace: {url}", flush=True)
         if args.open:
             webbrowser.open(url)

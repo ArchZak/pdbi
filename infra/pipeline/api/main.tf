@@ -6,7 +6,14 @@ module "dead_letter_lambda" {
   bucket_arn = var.bucket_arn
   queues     = var.queues
   dead       = var.dead
+  notify     = { topic_arn = module.run_notifications.topic_arn, app_url = module.browser_edge.url }
 }
+
+module "run_notifications" {
+  source = "../components/run_notifications"
+  name   = var.name
+}
+
 
 module "accounts_table" {
   source = "../components/accounts_table"
@@ -66,6 +73,7 @@ module "frontend_ecs" {
   issuer            = module.browser_login.issuer
   client_id         = module.browser_login.client_id
   invite_only       = var.auth.invite_only
+  notify_topic_arn  = module.run_notifications.topic_arn
 }
 
 module "browser_edge" {

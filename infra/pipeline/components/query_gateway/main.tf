@@ -10,6 +10,9 @@ locals {
     "POST /api/query/{run_id}/resume"   = "write",
     "POST /api/query/{run_id}/download" = "write"
     "GET /api/query/{run_id}/download"  = "read"
+    "GET /api/notifications"            = "read"
+    "POST /api/notifications"           = "write"
+    "DELETE /api/notifications"         = "write"
   }
 }
 

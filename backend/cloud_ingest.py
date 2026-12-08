@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 import live_sources
 from cloud_exports import publish
 from pipeline import PART, SOURCES, checkpoint, structured_query, part_directory, reconcile
+import notifications
 
 
 def status(exc):
@@ -50,7 +51,7 @@ class Ingestion:
         query = structured_query(dict(organism=organism, motif=motif, protein_name=protein_name))
         state = dict(query=query, sources={s: initial() for s in SOURCES}, complete=False)
         if owner is not None:
-            state.update(owner=owner, dispatch_pending=True)
+            state.update(owner=owner, dispatch_pending=True, announced = None)
         try:
             self.s3.put_object(**self.object(run, "query.json"), Body=json.dumps(state), IfNoneMatch="*")
         except ClientError as exc:
@@ -90,6 +91,26 @@ class Ingestion:
             self.send(run, source, state["sources"][source])
         if not pending:
             self.send(run, "finalize", dict(initial(), generation=state.get("finalize_generation", 0)))
+
+
+    def announce(self, run):
+        state, etag = self.read_json(run, "query.json")
+        event = notifications.pending(state)
+        if event is None:
+            return
+        notifications.publish(run, state, event)
+        for retry in range(5):
+            state["announced"] = event
+            try:
+                self.s3.put_object(**self.object(run, "query.json"), Body=json.dumps(state), IfMatch=etag)
+                return
+            except ClientError as exc:
+                if status(exc) not in (409, 412) or retry == 4:
+                    raise
+            state, etag = self.read_json(run, "query.json")
+            if notifications.pending(state) != event:
+                return
+
 
     def manifest(self, run, progress, organism):
         name = f'parts/pdb/{progress["attempt"]}/ids.json'
@@ -164,6 +185,9 @@ class Ingestion:
     def _step(self, msg):
         run, source = msg["run_id"], msg["source"]
         state, etag = self.read_json(run, "query.json")
+        if notifications.pending(state):
+            self.announce(run)
+            state, etag = self.read_json(run, "query.json")
         if state["complete"]:
             return
         if source == "finalize":
@@ -195,6 +219,8 @@ class Ingestion:
                 state["sources"][source] = fresh
         # On contention, SQS retries the page and adopts the already persisted part.
         self.s3.put_object(**self.object(run, "query.json"), Body=json.dumps(state), IfMatch=etag)
+        if notifications.pending(state):
+            self.announce(run)
         if not state["complete"]:
             if state["sources"][source]["paused"]:
                 return

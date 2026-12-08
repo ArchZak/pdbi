@@ -7,6 +7,7 @@ import time
 
 import boto3
 from botocore.exceptions import ClientError
+from notifications import owner_key
 
 
 class Limited(Exception):
@@ -25,7 +26,7 @@ class Accounts:
     def __init__(self, owner):
         self.db = boto3.client("dynamodb")
         self.table = os.environ["ACCOUNT_TABLE"]
-        self.owner = json.dumps([owner["issuer"], owner["subject"]], separators=(",", ":"))
+        self.owner = owner_key(owner)
 
     def key(self, sort):
         return {"owner": {"S": self.owner}, "sk": {"S": sort}}

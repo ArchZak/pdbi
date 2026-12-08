@@ -13,7 +13,8 @@ module "role" {
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${module.logs.arn}:*" },
     { Effect = "Allow", Action = "s3:ListBucket", Resource = var.bucket_arn },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json"] : "${var.bucket_arn}/runs/*/${key}"] },
-    { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:GetQueueAttributes", "sqs:DeleteMessage"], Resource = values(var.dead) }
+    { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:GetQueueAttributes", "sqs:DeleteMessage"], Resource = values(var.dead) },
+    { Effect = "Allow", Action = "sns:Publish", Resource = var.notify.topic_arn }
   ] })
   managed_policies = []
 }
@@ -28,7 +29,7 @@ module "function" {
   timeout_seconds = 25
   storage_mb      = null
   command         = ["query_api.entrypoint"]
-  environment     = { RESULT_BUCKET = var.bucket, INGEST_QUEUE_URL = var.queues.ingest, CSV_QUEUE_URL = var.queues.csv, CSV_DLQ_ARN = var.dead.csv }
+  environment     = { RESULT_BUCKET = var.bucket, INGEST_QUEUE_URL = var.queues.ingest, CSV_QUEUE_URL = var.queues.csv, CSV_DLQ_ARN = var.dead.csv, NOTIFY_TOPIC_ARN = var.notify.topic_arn, APP_URL = var.notify.app_url }
   allow_recursion = false
   event_sources   = var.dead
 }

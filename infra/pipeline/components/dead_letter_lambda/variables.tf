@@ -21,3 +21,7 @@ variable "queues" {
 variable "dead" {
   type = map(string)
 }
+
+variable "notify" {
+  type = object({ topic_arn = string, app_url = string })
+}

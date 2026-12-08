@@ -43,6 +43,7 @@ module "ingestion_lambda" {
   bucket_arn = module.results_bucket.arn
   queue_arn  = module.ingestion_queue.arn
   queue_url  = module.ingestion_queue.url
+  notify     = var.query_auth == null ? null : { topic_arn = module.query_api[0].notify_topic_arn, app_url = module.query_api[0].url }
 }
 
 module "query_api" {
