@@ -21,5 +21,5 @@ module "pipeline" {
   name        = "pdbi-${var.environment}"
   image_uri   = var.image_uri
   alert_email = var.alert_email
-  query_auth  = { vpc_id = module.network.vpc_id, subnet_ids = module.network.subnet_ids }
+  query_auth  = { vpc_id = module.network.vpc_id, subnet_ids = module.network.subnet_ids, invite_only = var.environment == "dev" }
 }

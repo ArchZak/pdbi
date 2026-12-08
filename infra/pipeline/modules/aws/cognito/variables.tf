@@ -17,3 +17,5 @@ variable "domain" {
 variable "callback_url" {
   type = string
 }
+
+variable "invite_only" { type = bool }

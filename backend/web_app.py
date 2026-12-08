@@ -106,7 +106,14 @@ def claims_for(header):
     if (claims.get("client_id") != os.environ["COGNITO_CLIENT_ID"] or claims.get("token_use") != "access"
             or "openid" not in claims.get("scope", "").split()):
         raise jwt.InvalidTokenError("Wrong token type, scope or client")
+    groups = claims.get("cognito:groups")
+    if invite_only() and (not isinstance(groups, list) or "pdbi-dev-testers" not in groups):
+        raise jwt.InvalidTokenError("Dev access requires an invitation")
     return claims
+
+
+def invite_only():
+    return os.environ.get("PDBI_INVITE_ONLY") == "true"
 
 
 def application(env, start_response):
@@ -120,7 +127,7 @@ def application(env, start_response):
             result = response(200, {"ready": True})
         elif method == "GET" and path == "/session-config":
             result = response(200, {"mode": "cognito", "domain": os.environ["COGNITO_DOMAIN"],
-                                    "client_id": os.environ["COGNITO_CLIENT_ID"]})
+                                    "client_id": os.environ["COGNITO_CLIENT_ID"], "invite_only": invite_only()})
         else:
             claims = claims_for(env.get("HTTP_AUTHORIZATION", ""))
             size = int(env.get("CONTENT_LENGTH") or 0)

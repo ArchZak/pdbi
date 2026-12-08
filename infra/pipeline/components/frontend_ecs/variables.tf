@@ -57,3 +57,5 @@ variable "issuer" {
 variable "client_id" {
   type = string
 }
+
+variable "invite_only" { type = bool }

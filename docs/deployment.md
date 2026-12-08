@@ -64,3 +64,11 @@ Open CloudWatch in us-east-1 and choose the dashboard `pdbi-dev` or `pdbi-prod`.
 SNS sends alarm and recovery notifications to the confirmed email address. After deployment, check the subscription status in SNS. Record a delivery check using a test notification from the environment's topic when the recipient is ready.
 
 The environment URL is the HTTPS CloudFront distribution. It caches the three public JavaScript and CSS assets for one minute. Login configuration and authenticated API traffic go through to API Gateway with caching disabled. Cognito redirects users to the distribution.
+
+## Dev tester access
+
+Dev uses an invite-only Cognito pool. Give access by creating or selecting each
+approved user and adding them to the `pdbi-dev-testers` group. Users who sign in
+before receiving membership must sign out and sign back in for a fresh token.
+The CloudFront sign-in screen is public. The backend checks group membership
+before serving account, history, wizard, or query routes.

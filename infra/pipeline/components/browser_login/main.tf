@@ -5,4 +5,5 @@ module "cognito" {
   audience     = var.audience
   domain       = var.domain
   callback_url = var.callback_url
+  invite_only  = var.invite_only
 }

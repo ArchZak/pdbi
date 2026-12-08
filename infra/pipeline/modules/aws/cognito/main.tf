@@ -25,6 +25,9 @@ resource "aws_cognito_user_pool" "users" {
   name                     = "${var.name}-researchers"
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
+  admin_create_user_config {
+    allow_admin_create_user_only = var.invite_only
+  }
   account_recovery_setting {
     recovery_mechanism {
       name     = "verified_email"
@@ -51,4 +54,11 @@ resource "aws_cognito_user_pool_domain" "login" {
   count        = local.managed ? 1 : 0
   domain       = "${var.name}-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}"
   user_pool_id = aws_cognito_user_pool.users[0].id
+}
+
+resource "aws_cognito_user_group" "dev_testers" {
+  count        = local.managed && var.invite_only ? 1 : 0
+  name         = "pdbi-dev-testers"
+  user_pool_id = aws_cognito_user_pool.users[0].id
+  description  = "Named testers with access to the private dev workspace."
 }

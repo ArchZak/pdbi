@@ -25,19 +25,21 @@ variable "user_limits" {
 variable "query_auth" {
   description = "Enable the ECS application in these private subnets. Optionally reuse an existing Cognito pool and public app client."
   type = object({
-    vpc_id     = string
-    subnet_ids = list(string)
-    origins    = optional(list(string), [])
-    issuer     = optional(string)
-    audience   = optional(string)
-    domain     = optional(string)
+    vpc_id      = string
+    subnet_ids  = list(string)
+    origins     = optional(list(string), [])
+    issuer      = optional(string)
+    audience    = optional(string)
+    domain      = optional(string)
+    invite_only = optional(bool, false)
   })
   validation {
     condition = var.query_auth == null ? true : (
       length(distinct(var.query_auth.subnet_ids)) >= 2 &&
+      (!var.query_auth.invite_only || var.query_auth.issuer == null) &&
       (alltrue([for v in [var.query_auth.issuer, var.query_auth.audience, var.query_auth.domain] : v == null]) ||
     alltrue([for v in [var.query_auth.issuer, var.query_auth.audience, var.query_auth.domain] : v != null])))
-    error_message = "Supply two private subnets in different AZs. Provide all or none of issuer, audience and domain."
+    error_message = "Supply two private subnets in different AZs. Provide all or none of issuer, audience and domain. Invite-only access requires a managed pool."
   }
   default = null
 }

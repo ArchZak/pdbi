@@ -70,6 +70,7 @@ export async function initializeAccount() {
     };
   }
   $("login").onclick = () => authorize(false).catch(err => $("login-msg").textContent = err.message);
+  $("register").hidden = Boolean(config.invite_only);
   $("register").onclick = () => authorize(true).catch(err => $("login-msg").textContent = err.message);
   $("signout").onclick = async () => {
     if (local) await api("/local/session", "POST", {user:""});

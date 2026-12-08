@@ -39,6 +39,7 @@ module "browser_login" {
   audience     = var.auth.audience
   domain       = var.auth.domain
   callback_url = module.frontend_cdn.url
+  invite_only  = var.auth.invite_only
 }
 
 module "query_gateway" {
@@ -69,4 +70,5 @@ module "frontend_ecs" {
   domain            = module.browser_login.domain
   issuer            = module.browser_login.issuer
   client_id         = module.browser_login.client_id
+  invite_only       = var.auth.invite_only
 }

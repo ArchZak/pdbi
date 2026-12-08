@@ -53,9 +53,10 @@ module "ecs" {
     command      = ["--bind", "0.0.0.0:8080", "--threads", "4", "web_app:application"],
     portMappings = [{ containerPort = 8080, protocol = "tcp" }],
     environment = [for k, v in merge({
-      RESULT_BUCKET  = var.bucket, INGEST_QUEUE_URL = var.queues.ingest, CSV_QUEUE_URL = var.queues.csv,
-      ACCOUNT_TABLE  = var.table_name, COGNITO_DOMAIN = var.domain,
-      COGNITO_ISSUER = var.issuer, COGNITO_CLIENT_ID = var.client_id
+      RESULT_BUCKET    = var.bucket, INGEST_QUEUE_URL = var.queues.ingest, CSV_QUEUE_URL = var.queues.csv,
+      ACCOUNT_TABLE    = var.table_name, COGNITO_DOMAIN = var.domain,
+      COGNITO_ISSUER   = var.issuer, COGNITO_CLIENT_ID = var.client_id,
+      PDBI_INVITE_ONLY = tostring(var.invite_only)
     }, { for k, v in var.limits : "LIMIT_${upper(k)}" => tostring(v) }) : { name = k, value = v }],
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group = module.logs.name, awslogs-region = data.aws_region.current.region, awslogs-stream-prefix = "web"

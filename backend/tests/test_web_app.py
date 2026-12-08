@@ -26,3 +26,9 @@ class AccessTokens(unittest.TestCase):
                     auth(dict(base, **change))
             with self.assertRaises(jwt.InvalidTokenError):
                 auth(base, wrong)
+
+            with patch.dict(os.environ, PDBI_INVITE_ONLY="true"):
+                for groups in (None, [], "pdbi-dev-testers", ["other"]):
+                    with self.subTest(groups=groups), self.assertRaises(jwt.InvalidTokenError):
+                        auth(dict(base, **{"cognito:groups": groups}))
+                self.assertEqual(auth(dict(base, **{"cognito:groups": ["pdbi-dev-testers"]}))["sub"], "alice")

@@ -1,7 +1,7 @@
 variable "limits" { type = map(number) }
 
 variable "auth" {
-  type = object({ issuer = string, audience = string, domain = string, origins = list(string), vpc_id = string, subnet_ids = list(string) })
+  type = object({ issuer = string, audience = string, domain = string, origins = list(string), vpc_id = string, subnet_ids = list(string), invite_only = bool })
 }
 
 variable "name" { type = string }
