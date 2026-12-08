@@ -18,6 +18,19 @@ class ReleasePlan(unittest.TestCase):
         after["container_definitions"] = json.dumps([container])
         self.assertFalse(permitted(resource))
 
+    def test_aws_defaults_do_not_block_image_change(self):
+        before = {"name": "web", "image": "old", "mountPoints": [], "volumesFrom": [],
+                  "systemControls": [], "portMappings": [{"containerPort": 8080, "hostPort": 8080}]}
+        after = {"name": "web", "image": "new", "portMappings": [{"containerPort": 8080}]}
+        resource = {"type": "aws_ecs_task_definition", "change": {
+            "before": {"container_definitions": json.dumps([before]), "ipc_mode": "", "pid_mode": ""},
+            "after": {"container_definitions": json.dumps([after])},
+            "actions": ["delete", "create"], "replace_paths": [["container_definitions"]]}}
+        self.assertTrue(permitted(resource))
+        after["portMappings"][0]["hostPort"] = 9000
+        resource["change"]["after"]["container_definitions"] = json.dumps([after])
+        self.assertFalse(permitted(resource))
+
     def test_infrastructure_and_initial_creation_require_operator(self):
         for kind, actions in (("aws_iam_role", ["update"]), ("aws_lambda_function", ["create"])):
             self.assertFalse(permitted({"type": kind, "change": {

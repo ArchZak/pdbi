@@ -7,8 +7,14 @@ def image_change(before, after):
     old, new = json.loads(before), json.loads(after)
     if len(old) != 1 or len(new) != 1 or new[0].get("name") != "web":
         return False
-    old[0].pop("image", None)
-    new[0].pop("image", None)
+    for container in (old[0], new[0]):
+        container.pop("image", None)
+        for key in ("mountPoints", "systemControls", "volumesFrom"):
+            if container.get(key) == []:
+                container.pop(key)
+        for port in container.get("portMappings", []):
+            if port.get("hostPort") == port["containerPort"]:
+                port.pop("hostPort", None)
     return old == new
 
 
@@ -27,6 +33,9 @@ def permitted(resource):
     if kind == "aws_ecs_service" and actions == ["update"]:
         return changed <= {"task_definition"}
     if kind == "aws_ecs_task_definition" and sorted(actions) == ["create", "delete"]:
+        for key in ("ipc_mode", "pid_mode"):
+            if before.get(key) == "" and after.get(key) is None:
+                changed.discard(key)
         return (change.get("replace_paths") == [["container_definitions"]]
                 and changed <= {"container_definitions"}
                 and image_change(before["container_definitions"], after["container_definitions"]))
