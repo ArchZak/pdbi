@@ -24,12 +24,7 @@ module "internal_load_balancer" {
   vpc_id            = var.auth.vpc_id
   subnet_ids        = var.auth.subnet_ids
   security_group_id = module.web_security_groups.lb_id
-}
-
-module "frontend_cdn" {
-  source      = "../components/frontend_cdn"
-  name        = var.name
-  gateway_url = module.query_gateway.url
+  origin_header     = module.browser_edge.origin_header
 }
 
 module "browser_login" {
@@ -38,7 +33,7 @@ module "browser_login" {
   issuer       = var.auth.issuer
   audience     = var.auth.audience
   domain       = var.auth.domain
-  callback_url = module.frontend_cdn.url
+  callback_url = module.browser_edge.url
   invite_only  = var.auth.invite_only
 }
 
@@ -71,4 +66,10 @@ module "frontend_ecs" {
   issuer            = module.browser_login.issuer
   client_id         = module.browser_login.client_id
   invite_only       = var.auth.invite_only
+}
+
+module "browser_edge" {
+  source      = "../components/browser_edge"
+  name        = var.name
+  gateway_url = module.query_gateway.url
 }

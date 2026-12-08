@@ -1,2 +1,7 @@
-data "aws_cloudfront_cache_policy" "disabled" { name = "Managed-CachingDisabled" }
-data "aws_cloudfront_origin_request_policy" "gateway" { name = "Managed-AllViewerExceptHostHeader" }
+data "aws_cloudfront_cache_policy" "disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+data "aws_cloudfront_origin_request_policy" "all_viewer" {
+  name = "Managed-AllViewerExceptHostHeader"
+}

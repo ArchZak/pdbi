@@ -179,3 +179,8 @@ moved {
   from = aws_cloudwatch_log_group.web
   to   = module.frontend_ecs.module.logs.aws_cloudwatch_log_group.this
 }
+
+moved {
+  from = module.frontend_cdn
+  to   = module.browser_edge
+}

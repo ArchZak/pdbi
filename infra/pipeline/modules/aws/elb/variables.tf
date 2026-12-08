@@ -9,3 +9,8 @@ variable "subnet_ids" {
 variable "security_group_id" {
   type = string
 }
+
+variable "origin_header" {
+  type      = object({ name = string, value = string })
+  sensitive = true
+}

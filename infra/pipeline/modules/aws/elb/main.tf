@@ -18,7 +18,27 @@ resource "aws_lb_listener" "app" {
   port              = 80
   protocol          = "HTTP"
   default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "application/json"
+      message_body = jsonencode({ error = "Open the app through its CloudFront URL" })
+      status_code  = "403"
+    }
+  }
+}
+
+resource "aws_lb_listener_rule" "edge" {
+  listener_arn = aws_lb_listener.app.arn
+  priority     = 1
+  action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.app.arn
+  }
+
+  condition {
+    http_header {
+      http_header_name = var.origin_header.name
+      values           = [var.origin_header.value]
+    }
   }
 }
