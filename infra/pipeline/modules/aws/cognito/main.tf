@@ -25,6 +25,7 @@ resource "aws_cognito_user_pool" "users" {
   name                     = "${var.name}-researchers"
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
+  deletion_protection      = "ACTIVE"
   admin_create_user_config {
     allow_admin_create_user_only = var.invite_only
   }
