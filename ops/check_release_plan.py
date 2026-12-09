@@ -34,6 +34,11 @@ def permitted(resource, dev=False):
     changed = {key for key in before.keys() | after.keys()
                if before.get(key) != after.get(key) and unknown.get(key) is not True}
     kind = resource["type"]
+    if dev and kind == "aws_cloudwatch_dashboard":
+        return actions in (["create"], ["update"]) and after.get("dashboard_name") == "pdbi-dev"
+    if dev and kind == "aws_cloudwatch_metric_alarm":
+        return (actions in (["create"], ["update"])
+                and (after.get("alarm_name") or "").startswith("pdbi-dev-alarm-"))
     if dev and actions == ["create"]:
         if kind == "aws_sns_topic":
             return (after.get("name") or "").startswith("pdbi-dev-")

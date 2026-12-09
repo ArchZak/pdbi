@@ -24,6 +24,8 @@ resource "aws_iam_role_policy" "release" {
     { Effect = "Allow", Action = ["ecr:DescribeImages", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource = aws_ecr_repository.app.arn }
     ], each.key == "dev" ? [
     { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
+    { Effect = "Allow", Action = ["cloudwatch:GetDashboard", "cloudwatch:PutDashboard", "cloudwatch:ListTagsForResource", "cloudwatch:TagResource"], Resource = "arn:aws:cloudwatch::${local.account}:dashboard/pdbi-dev" },
+    { Effect = "Allow", Action = ["cloudwatch:DescribeAlarms", "cloudwatch:PutMetricAlarm", "cloudwatch:ListTagsForResource", "cloudwatch:TagResource"], Resource = "arn:aws:cloudwatch:us-east-1:${local.account}:alarm:pdbi-dev-alarm-*" },
     { Effect = "Allow", Action = ["sns:CreateTopic", "sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:TagResource"], Resource = "arn:aws:sns:us-east-1:${local.account}:pdbi-dev-*" },
     { Effect = "Allow", Action = ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage"], Resource = aws_ecr_repository.app.arn },
     { Effect = "Allow", Action = ["ssm:PutParameter"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/pdbi/dev/verified-release" }

@@ -67,3 +67,20 @@ class ReleasePlan(unittest.TestCase):
         updated["environment"] = [{"name": "PDBI_INVITE_ONLY", "value": "false"}]
         change["after"]["container_definitions"] = json.dumps([updated])
         self.assertFalse(permitted(resource, dev=True))
+
+    def test_dev_can_manage_its_own_monitoring(self):
+        for kind, key, name in (
+            ("aws_cloudwatch_dashboard", "dashboard_name", "pdbi-dev"),
+            ("aws_cloudwatch_metric_alarm", "alarm_name", "pdbi-dev-alarm-wizard"),
+        ):
+            change = {"actions": ["create"], "before": None, "after": {key: name}}
+            resource = {"type": kind, "change": change}
+            self.assertTrue(permitted(resource, dev=True))
+            self.assertFalse(permitted(resource))
+            change["actions"] = ["update"]
+            self.assertTrue(permitted(resource, dev=True))
+            change["after"][key] = name.replace("dev", "prod")
+            self.assertFalse(permitted(resource, dev=True))
+            change["after"][key] = name
+            change["actions"] = ["delete"]
+            self.assertFalse(permitted(resource, dev=True))
