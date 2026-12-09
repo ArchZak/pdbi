@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import time
 from functools import lru_cache
 from http import HTTPStatus
 from pathlib import Path
@@ -16,6 +17,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 import bedrock_wizard
 import query_api
+import metrics
 from accounts import Accounts, Limited
 from pipeline import structured_query
 
@@ -23,6 +25,7 @@ FRONTEND = Path(os.environ.get("PDBI_FRONTEND", Path(__file__).resolve().parent.
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/account.js": ("account.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
 RESOURCE = re.compile(r"(/api/(?:query|history))/([0-9a-f-]{36})(/resume|/stop|/download)?$")
+WIZARD_OUTCOMES = {400: "rejected", 401: "rejected", 429: "limited", 502: "invalid", 503: "unavailable"}
 
 
 def api_event(method, path, body, params, headers, claims):
@@ -49,45 +52,59 @@ def wizard_provider(spec):
     return lambda text, history: function(text)
 
 
+def wizard(body, claims, provider):
+    if not claims.get("sub") or not claims.get("iss"):
+        return response(401, {"error": "Sign in to draft a query"})
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    text = data.get("text") if isinstance(data, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return response(400, {"error": "Enter a query description"})
+    history = data.get("history", [])
+    if len(text) > 2000 or not isinstance(history, list) or len(history) > 6:
+        return response(400, {"error": "Use up to 2,000 characters and six previous turns."})
+    for turn in history:
+        if (not isinstance(turn, dict) or set(turn) != {"text", "clarification"}
+                or not all(isinstance(v, str) and v.strip() and len(v) <= 2000 for v in turn.values())):
+            return response(400, {"error": "Invalid wizard conversation"})
+    try:
+        Accounts({"issuer": claims["iss"], "subject": claims["sub"]}).reserve("wizard")
+    except Limited as exc:
+        result = response(429, {"error": "Wizard message limit reached"})
+        result["headers"]["Retry-After"] = str(exc.seconds)
+        return result
+    try:
+        fields = provider(text, history)
+        if isinstance(fields, dict) and set(fields) == {"clarification"}:
+            question = fields["clarification"]
+            if isinstance(question, str) and question.strip() and len(question) <= 2000:
+                return response(200, fields)
+        if not isinstance(fields, dict):
+            raise ValueError("Expected wizard fields")
+        return response(200, structured_query(fields))
+    except (ValueError, KeyError, TypeError):
+        return response(502, {"error": "The wizard returned an invalid draft. Try rephrasing."})
+    except (BotoCoreError, ClientError) as exc:
+        code = exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__
+        logging.warning("Wizard provider unavailable (%s)", code)
+        return response(503, {"error": "Wizard unavailable. Retry or use the manual form."})
+
+
 def dispatch(method, path, body, params, headers, claims, provider):
     if path == "/api/wizard/draft" and method == "POST":
-        if not claims.get("sub") or not claims.get("iss"):
-            return response(401, {"error": "Sign in to draft a query"})
-        try:
-            data = json.loads(body)
-        except ValueError:
-            data = None
-        text = data.get("text") if isinstance(data, dict) else None
-        if not isinstance(text, str) or not text.strip():
-            return response(400, {"error": "Enter a query description"})
-        history = data.get("history", [])
-        if len(text) > 2000 or not isinstance(history, list) or len(history) > 6:
-            return response(400, {"error": "Use up to 2,000 characters and six previous turns."})
-        for turn in history:
-            if (not isinstance(turn, dict) or set(turn) != {"text", "clarification"}
-                    or not all(isinstance(v, str) and v.strip() and len(v) <= 2000 for v in turn.values())):
-                return response(400, {"error": "Invalid wizard conversation"})
-        try:
-            Accounts({"issuer": claims["iss"], "subject": claims["sub"]}).reserve("wizard")
-        except Limited as exc:
-            result = response(429, {"error": "Wizard message limit reached"})
-            result["headers"]["Retry-After"] = str(exc.seconds)
-            return result
-        try:
-            fields = provider(text, history)
-            if isinstance(fields, dict) and set(fields) == {"clarification"}:
-                question = fields["clarification"]
-                if isinstance(question, str) and question.strip() and len(question) <= 2000:
-                    return response(200, fields)
-            if not isinstance(fields, dict):
-                raise ValueError("Expected wizard fields")
-            return response(200, structured_query(fields))
-        except (ValueError, KeyError, TypeError):
-            return response(502, {"error": "The wizard returned an invalid draft. Try rephrasing."})
-        except (BotoCoreError, ClientError) as exc:
-            code = exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__
-            logging.warning("Wizard provider unavailable (%s)", code)
-            return response(503, {"error": "Wizard unavailable. Retry or use the manual form."})
+        started = time.monotonic()
+        result = wizard(body, claims, provider)
+        code = result["statusCode"]
+        if code == 200:
+            outcome = "clarified" if "clarification" in json.loads(result["body"]) else "drafted"
+        else:
+            outcome = WIZARD_OUTCOMES.get(code, "other")
+        metrics.put("WizardRequests", 1, Outcome=outcome)
+        if code in (200, 502, 503):
+            metrics.put("WizardLatency", (time.monotonic() - started) * 1000, unit="Milliseconds")
+        return result
     return query_api.handler(api_event(method, path, body, params, headers, claims), None)
 
 

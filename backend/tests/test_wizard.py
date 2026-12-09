@@ -3,6 +3,8 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
+import boto3
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 import bedrock_wizard
@@ -53,3 +55,17 @@ class Wizard(unittest.TestCase):
             self.assertEqual([m["content"][0]["text"] for m in args["messages"]],
                              ["Find hemoglobin", "Which organism?", "Human"])
             self.assertEqual(args["inferenceConfig"]["maxTokens"], 384)
+
+    def test_outcome_metrics(self):
+        with patch.dict(os.environ, METRICS_ENVIRONMENT="pdbi-test"):
+            self.assertEqual(self.send({"text": "hello"})["statusCode"], 200)
+            self.provider.return_value = {"clarification": "Which organism?"}
+            self.assertEqual(self.send({"text": "hello"})["statusCode"], 200)
+            self.provider.side_effect = ClientError(
+                {"Error": {"Code": "ThrottlingException", "Message": "slow down"}}, "Converse")
+            self.assertEqual(self.send({"text": "hello"})["statusCode"], 503)
+        found = boto3.client("cloudwatch").list_metrics(Namespace="PDBI")["Metrics"]
+        outcomes = {d["Value"] for m in found if m["MetricName"] == "WizardRequests"
+                    for d in m["Dimensions"] if d["Name"] == "Outcome"}
+        self.assertEqual(outcomes, {"drafted", "clarified", "unavailable"})
+        self.assertIn("WizardLatency", {m["MetricName"] for m in found})

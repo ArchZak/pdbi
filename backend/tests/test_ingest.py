@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, call
 from uuid import uuid4
 
 import boto3
@@ -96,3 +96,24 @@ class PageWorkers(unittest.TestCase):
         with patch("live_sources.uniprot_page", return_value=([], None, "new")):
             self.drain()
         self.assertTrue(self.worker.read_json(self.run, "query.json")[0]["complete"])
+
+    def test_metrics_count_each_page_and_completion_once(self):
+        rows = [dict(source="uniprot", sequence="MACDEFG", organism=9606, id="DEMO-U1")]
+        with patch("metrics.emf") as emf, \
+             patch("live_sources.uniprot_page", return_value=(rows, None, "v1")), \
+             patch("live_sources.pdb_ids", return_value=[]):
+            self.drain()
+            # SQS may redeliver the finalize message after the run has completed.
+            self.worker.step(dict(run_id=self.run, source="finalize", attempt=1, page=0))
+        names = [c.args[0] for c in emf.call_args_list]
+        self.assertEqual(names.count("RunsCompleted"), 1)
+        self.assertEqual(names.count("RunDuration"), 1)
+        self.assertEqual(emf.call_args_list.count(call("PagesFetched", 1, Source="uniprot")), 1)
+        self.assertEqual(emf.call_args_list.count(call("RowsFetched", 1, Source="uniprot")), 1)
+
+    def test_submission_counted_once_per_run(self):
+        run = str(uuid4())
+        with patch("metrics.put") as put:
+            self.worker.submit(run, 9606, "ACD")
+            self.worker.submit(run, 9606, "ACD")  # retry with the same run ID
+        put.assert_called_once_with("RunsSubmitted", 1)

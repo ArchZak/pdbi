@@ -32,7 +32,7 @@ module "function" {
   timeout_seconds = 900
   storage_mb      = 10240
   command         = null
-  environment     = { RESULT_BUCKET = var.bucket }
+  environment     = { RESULT_BUCKET = var.bucket, METRICS_ENVIRONMENT = var.name }
   allow_recursion = false
   event_sources   = { work = var.queue_arn }
 }

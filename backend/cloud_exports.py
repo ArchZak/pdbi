@@ -11,6 +11,7 @@ from uuid import UUID
 import boto3
 from botocore.exceptions import ClientError
 
+import metrics
 from pipeline import download, write_csv
 
 
@@ -76,6 +77,7 @@ def materialize_csv(s3, bucket, run_id):
         s3.download_file(bucket, src, str(parquet))
         write_csv(parquet, csv_file)
         put_once(s3, bucket, dest, csv_file, metadata, "text/csv; charset=utf-8")
+        metrics.emf("ExportsCompleted", 1)
 
 
 def handler(event, context):

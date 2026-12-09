@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -18,6 +19,7 @@ import live_sources
 from cloud_exports import publish
 from pipeline import PART, SOURCES, checkpoint, structured_query, part_directory, reconcile
 import notifications
+import metrics
 
 
 def status(exc):
@@ -49,7 +51,8 @@ class Ingestion:
 
     def submit(self, run, organism, motif="", *, protein_name="", owner=None):
         query = structured_query(dict(organism=organism, motif=motif, protein_name=protein_name))
-        state = dict(query=query, sources={s: initial() for s in SOURCES}, complete=False)
+        state = dict(query=query, sources={s: initial() for s in SOURCES}, complete=False,
+                     submitted=time.time())
         if owner is not None:
             state.update(owner=owner, dispatch_pending=True, announced = None)
         try:
@@ -62,6 +65,8 @@ class Ingestion:
                 raise PermissionError("Unknown run")
             if state["query"] != query:
                 raise ValueError("Run ID belongs to a different query") from exc
+        else:
+            metrics.put("RunsSubmitted", 1)
         if owner is None:
             self.resume(run)
             return
@@ -171,6 +176,8 @@ class Ingestion:
             if status(exc) != 412:
                 raise
             return json.loads(self.s3.head_object(**key)["Metadata"]["continuation"])
+        metrics.emf("PagesFetched", 1, Source=source)
+        metrics.emf("RowsFetched", len(rows), Source=source)
         return continuation
 
     def finalize(self, run, state):
@@ -234,6 +241,10 @@ class Ingestion:
                 state["sources"][source] = fresh
         # On contention, SQS retries the page and adopts the already persisted part.
         self.s3.put_object(**self.object(run, "query.json"), Body=json.dumps(state), IfMatch=etag)
+        if source == "finalize":
+            metrics.emf("RunsCompleted", 1)
+            if "submitted" in state:
+                metrics.emf("RunDuration", time.time() - state["submitted"], unit="Seconds")
         if notifications.pending(state):
             self.announce(run)
         if not state["complete"]:

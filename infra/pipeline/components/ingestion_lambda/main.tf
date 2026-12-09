@@ -34,7 +34,7 @@ module "function" {
   timeout_seconds = 900
   storage_mb      = 10240
   command         = ["cloud_ingest.handler"]
-  environment = merge({ RESULT_BUCKET = var.bucket, INGEST_QUEUE_URL = var.queue_url },
+  environment = merge({ RESULT_BUCKET = var.bucket, INGEST_QUEUE_URL = var.queue_url, METRICS_ENVIRONMENT = var.name },
   var.notify == null ? {} : { NOTIFY_TOPIC_ARN = var.notify.topic_arn, APP_URL = var.notify.app_url })
   allow_recursion = true
   event_sources   = { work = var.queue_arn }
