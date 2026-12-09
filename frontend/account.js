@@ -28,6 +28,7 @@ function signedIn(value) {
   $("workspace").hidden = !value;
   $("signin").hidden = value;
   $("signout").hidden = !value;
+  $("delete-account").hidden = !value;
   if (!value) $("identity").textContent = "";
 }
 
@@ -72,12 +73,23 @@ export async function initializeAccount() {
   $("login").onclick = () => authorize(false).catch(err => $("login-msg").textContent = err.message);
   $("register").hidden = Boolean(config.invite_only);
   $("register").onclick = () => authorize(true).catch(err => $("login-msg").textContent = err.message);
-  $("signout").onclick = async () => {
+  const signOut = async () => {
     if (local) await api("/local/session", "POST", {user:""});
     sessionStorage.removeItem(tokenKey);
     sessionStorage.removeItem(flowKey);
     location.replace(local ? "/" : config.domain + "/logout?" + new URLSearchParams({
       client_id:config.client_id, logout_uri:callback()}));
+  };
+  $("signout").onclick = signOut;
+  $("delete-account").onclick = async () => {
+    if (!confirm("Delete your pdbi account? This removes your sign-in, query history and email notifications. It cannot be undone.")) return;
+    try {
+      await api("/api/account", "DELETE");
+    } catch (err) {
+      alert("Account deletion failed: " + err.message);
+      return;
+    }
+    await signOut();
   };
   if (!local) {
     await finishLogin();

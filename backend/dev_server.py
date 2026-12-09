@@ -59,6 +59,7 @@ class LocalServer(ThreadingHTTPServer):
         topic = boto3.client("sns").create_topic(Name="pdbi-local-runs")["TopicArn"]
         os.environ[notifications.TOPIC] = topic
         query_api.email_lookup = lambda claims: f"{claims['sub']}@example.test"
+        query_api.remove_login = lambda claims: None
         notifications.publish = log_email(notifications.publish)
         self.worker = FixtureIngestion(bucket, queue)
         self.worker.s3.create_bucket(Bucket=bucket)

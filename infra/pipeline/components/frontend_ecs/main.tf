@@ -32,14 +32,14 @@ module "task_role" {
       Resource  = "arn:aws:bedrock:us-*::foundation-model/amazon.nova-2-lite-v1:0"
       Condition = { StringEquals = { "bedrock:InferenceProfileArn" = local.wizard_profile } }
     },
-    { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:DeleteItem"], Resource = var.table_arn },
+    { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem"], Resource = var.table_arn },
     { Effect = "Allow", Action = "s3:ListBucket", Resource = var.bucket_arn },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json"] : "${var.bucket_arn}/runs/*/${key}"] },
     { Effect = "Allow", Action = "s3:GetObject", Resource = [for fmt in ["csv", "parquet"] : "${var.bucket_arn}/runs/*/result.${fmt}"] },
     { Effect = "Allow", Action = "sqs:SendMessage", Resource = var.queue_arns },
     { Effect = "Allow", Action = "sns:Subscribe", Resource = var.notify_topic_arn },
     { Effect = "Allow", Action = ["sns:Unsubscribe", "sns:GetSubscriptionAttributes"], Resource = "${var.notify_topic_arn}:*" },
-    { Effect = "Allow", Action = "cognito-idp:AdminGetUser", Resource = local.user_pool_arn },
+    { Effect = "Allow", Action = ["cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteUser"], Resource = local.user_pool_arn },
     { Effect = "Allow", Action = "cloudwatch:PutMetricData", Resource = "*", Condition = { StringEquals = { "cloudwatch:namespace" = "PDBI" } }
     }
   ] })

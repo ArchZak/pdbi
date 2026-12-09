@@ -88,6 +88,38 @@ class Accounts:
         self.db.delete_item(TableName=self.table, Key=self.key(receipt["history"]["S"]))
         return True
 
+    def erase(self):
+        args = {"TableName": self.table, "KeyConditionExpression": "#o = :o",
+                "ExpressionAttributeNames": {"#o": "owner"}, "ExpressionAttributeValues": {":o": {"S": self.owner}},
+                "ProjectionExpression": "#o, sk", "ConsistentRead": True}
+        removed = 0
+        while True:
+            page = self.db.query(**args)
+            for start in range(0, len(page["Items"]), 25):
+                requests = [{"DeleteRequest": {"Key": key}} for key in page["Items"][start:start + 25]]
+                for retry in range(8):
+                    left = self.db.batch_write_item(RequestItems={self.table: requests}).get("UnprocessedItems", {})
+                    requests = left.get(self.table, [])
+                    if not requests:
+                        break
+                    time.sleep(random.uniform(0.01, min(1.0, 0.05 * 2 ** retry)))
+                else:
+                    raise RuntimeError("DynamoDB left account items unprocessed")
+            removed += len(page["Items"])
+            if "LastEvaluatedKey" not in page:
+                return removed
+            args["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def delete_login(claims):
+    host, _, pool = claims["iss"].removeprefix("https://").partition("/")
+    cognito = boto3.client("cognito-idp", region_name=host.split(".")[1])
+    try:
+        cognito.admin_delete_user(UserPoolId=pool, Username=claims.get("username") or claims["sub"])
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "UserNotFoundException":
+            raise
+
 
 def create_local_table():
     boto3.client("dynamodb").create_table(TableName=os.environ["ACCOUNT_TABLE"],

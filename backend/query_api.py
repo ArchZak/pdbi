@@ -7,12 +7,14 @@ from uuid import UUID, NAMESPACE_URL, uuid4, uuid5
 
 from botocore.exceptions import ClientError
 
-from accounts import Accounts, KeyConflict, Limited
+from accounts import Accounts, KeyConflict, Limited, delete_login
 from cloud_ingest import Ingestion, status
 from pipeline import InvalidQuery, structured_query
+import metrics
 import notifications
 
 email_lookup = notifications.verified_email
+remove_login = delete_login
 
 class ApiError(Exception):
     def __init__(self, code, message, fields=None):
@@ -121,6 +123,13 @@ def handle(event):
             else:
                 item["status"] = summary(item["run_id"], state)["status"]
         return 200, {"items": items, "next_cursor": following}
+    if route == "DELETE /api/account":
+        accounts.reserve("writes")
+        notifications.Subscriptions(accounts, lookup=email_lookup).disable()
+        removed = accounts.erase()
+        remove_login(claims)
+        metrics.put("AccountsDeleted", 1)
+        return 200, {"deleted": True, "items_removed": removed}
     if route in ("GET /api/notifications", "POST /api/notifications", "DELETE /api/notifications"):
         return notification_route(route, accounts, claims)
     if route == "POST /api/query":

@@ -132,3 +132,17 @@ class QueryApiTests(unittest.TestCase):
         self.assertEqual(self.call("DELETE /api/history/{run_id}", run=run)[0], 200)
         self.assertEqual(len(self.call("GET /api/history")[1]["items"]), 2)
         self.assertEqual(self.call("GET /api/query/{run_id}", run=run)[0], 200)
+
+    def test_delete_account_removes_only_the_callers_records(self):
+        submit = "POST /api/query"
+        code, accepted = self.call(submit, criteria=self.criteria)
+        self.assertEqual(code, 202)
+        self.key = str(uuid4())
+        self.assertEqual(self.call(submit, criteria=self.criteria, user="bob")[0], 202)
+        with patch("query_api.remove_login") as remove:
+            self.assertEqual(self.call("DELETE /api/account"), (200, {"deleted": True, "items_removed": 4}))
+            self.assertEqual(remove.call_args.args[0]["sub"], "alice")
+            self.assertEqual(self.call("GET /api/history")[1]["items"], [])
+            self.assertEqual(len(self.call("GET /api/history", user="bob")[1]["items"]), 1)
+            self.assertEqual(self.call("DELETE /api/account")[1]["items_removed"], 2)
+        self.assertEqual(self.call("DELETE /api/account", user=None)[0], 401)

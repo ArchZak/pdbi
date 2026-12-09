@@ -1,6 +1,7 @@
 locals {
   private_routes = {
     "GET /api/account"                  = "read"
+    "DELETE /api/account"               = "write"
     "GET /api/history"                  = "read",
     "DELETE /api/history/{run_id}"      = "write"
     "POST /api/wizard/draft"            = "write",
