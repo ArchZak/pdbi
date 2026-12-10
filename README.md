@@ -1,5 +1,6 @@
 # pdbi
-CS1660 Project - Single Repository
+
+REPOSITORY LINK (all code in here): https://github.com/ArchZak/pdbi
 
 ## Team
 **Team Name**: See-you-later-aggregator
