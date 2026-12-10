@@ -37,8 +37,7 @@ module "task_role" {
     { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json"] : "${var.bucket_arn}/runs/*/${key}"] },
     { Effect = "Allow", Action = "s3:GetObject", Resource = [for fmt in ["csv", "parquet"] : "${var.bucket_arn}/runs/*/result.${fmt}"] },
     { Effect = "Allow", Action = "sqs:SendMessage", Resource = var.queue_arns },
-    { Effect = "Allow", Action = "sns:Subscribe", Resource = var.notify_topic_arn },
-    { Effect = "Allow", Action = ["sns:Unsubscribe", "sns:GetSubscriptionAttributes"], Resource = "${var.notify_topic_arn}:*" },
+    { Effect = "Allow", Action = ["sns:Subscribe", "sns:Unsubscribe", "sns:GetSubscriptionAttributes"], Resource = var.notify_topic_arn },
     { Effect = "Allow", Action = ["cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteUser"], Resource = local.user_pool_arn },
     { Effect = "Allow", Action = "cloudwatch:PutMetricData", Resource = "*", Condition = { StringEquals = { "cloudwatch:namespace" = "PDBI" } }
     }
