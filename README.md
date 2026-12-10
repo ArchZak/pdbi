@@ -1,5 +1,49 @@
 # pdbi
-CS1660 Project
+CS1660 Project - Single Repository
+
+## Team
+**Team Name**: See-you-later-aggregator
+
+**Members:** 
+- Aarash Zakari (AAZ48@pitt.edu)
+- Nick Turek (NJT53@pitt.edu)
+
+## System Architecture
+
+### Architecture Diagram (core workflows)
+
+![Architecture diagram](docs/architecture.png)
+
+
+### Request Flow
+
+The user first logs in through Cognito to receive a JWT in their browser. The user's request then goes from the browser through CloudFront and API Gateway, where the JWT is checked.
+If the JWT is valid, the request moves inside the VPC to the load balancer, which forwards it to ECS. If the user is drafting a query with the wizard, ECS calls Bedrock to turn 
+their description into a draft query. If a search is being run, the request moves to the "ingest" SQS queue and is picked up by a Lambda worker, which searches UniProt/PDB, gets the 
+results, and saves them to S3. When the run is finished, an email is sent to the user via SNS. If the user requests to download a CSV of the results, the request follows the 
+same path up to ECS, which moves it to the "CSV" SQS and Lambda worker. This Lambda converts the results in S3 to a CSV, and the browser receives a link to download the 
+CSV directly from S3. For all of these requests, ECS checks DynamoDB to ensure the rate limit has not been hit and then records the current request.
+
+
+### Core AWS Services
+
+1. Cognito - authenticates the user and issues a JWT to the user's browser
+2. CloudFront - public URL for app; caches app.js, account.js, and app.css at edge locations while ensuring that no traffic reaches the backend without going through it
+3. API Gateway - HTTP API that lists public routes (ex. static files) and ensures that proper JWT auth is given for private API routes
+4. VPC - private network to encapsulate ELB and ECS
+5. ELB - internal load balancer that forwards requests from API Gateway to ECS and health checks the web app
+6. ECS - runs wizard, checks user quotas (for rate limiting), starts UniProt/PDB searches, starts CSV downloads
+7. Bedrock - hosts LLM that ECS calls as a part of the "draft with wizard" feature to turn user's description into draft query
+8. DynamoDB - stores user account info, including current number of requests for rate limiting purposes
+9. SQS - used to hold jobs for "ingest" and "download CSV" workflows
+10. Lambda - worker that runs code to search UniProt/PDB (ingest workflow) or converts results in S3 to CSV (download CSV workflow)
+11. CloudWatch - collects logs and usage metrics from lambda workers and ECS, allowing console user to view them on the dashboard
+12. S3 - holds results for UniProt/PDB queries as well as the CSV that Lambda converts the parquet to
+13. SNS - emails the user when their query run finishes
+
+### Additional AWS Services (not in diagram)
+14. IAM - handles permissioning throughout the system via roles and policies
+15. ECR - stores image so that AWS services can use it
 
 ## Repository layout
 
