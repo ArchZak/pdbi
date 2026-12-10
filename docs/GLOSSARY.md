@@ -18,6 +18,10 @@ One distinct full amino-acid sequence found by a query run, together with the so
 
 The reconciled dataset produced by a completed query run. Researchers can download it in either supported format. Later downloads in the same format return the same bytes.
 
+**Partial Parquet**
+
+An export of the sequences saved by the point a run stops or needs to resume.
+
 **Resume**
 
 Continue an interrupted query run using its saved progress and original query.

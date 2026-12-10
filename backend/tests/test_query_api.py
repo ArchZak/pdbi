@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import unittest
@@ -6,6 +7,7 @@ from uuid import uuid4
 
 import boto3
 from moto import mock_aws
+import pyarrow.parquet as pq
 
 from accounts import create_local_table
 import cloud_exports
@@ -32,11 +34,11 @@ class QueryApiTests(unittest.TestCase):
         self.criteria = {"organism": 9606, "motif": "a cd"}
         self.key = str(uuid4())
 
-    def call(self, route, *, criteria=None, user="alice", run=None, fmt=None):
+    def call(self, route, *, criteria=None, user="alice", run=None, fmt=None, snapshot=None):
         claims = {"sub": user, "iss": "cognito-issuer"} if user else {}
         event = dict(routeKey=route, requestContext={"authorizer": {"jwt": {"claims": claims}}},
                      headers={"Idempotency-Key": self.key}, body=json.dumps(criteria),
-                     pathParameters={"run_id": run}, queryStringParameters={"format": fmt})
+                     pathParameters={"run_id": run}, queryStringParameters={"format": fmt, **({"snapshot": snapshot} if snapshot else {})})
         response = entrypoint(event, None)
         return response["statusCode"], json.loads(response["body"])
 
@@ -89,6 +91,51 @@ class QueryApiTests(unittest.TestCase):
         self.assertEqual(self.call(poll, run=run, fmt="csv")[1]["status"], "ready")
         self.assertEqual(self.call(poll, user="bob", run=run, fmt="csv")[0], 404)
         self.assertNotEqual(run, self.call(submit, user="bob", criteria=self.criteria)[1]["run_id"])
+
+    def test_partial_parquet_uses_only_checkpointed_pages_and_allows_resume(self):
+        _, accepted = self.call("POST /api/query", criteria=self.criteria)
+        run = accepted["run_id"]
+        submit = "POST /api/query/{run_id}/download"
+        poll = "GET /api/query/{run_id}/download"
+        self.assertEqual(self.call(submit, run=run, fmt="parquet")[0], 409)
+        rows = [dict(source="uniprot", id="A", sequence="MACD", organism=9606)]
+        next_rows = [dict(source="uniprot", id="B", sequence="ACDE", organism=9606)]
+        with patch.object(Ingestion, "fetch_page", side_effect=[(rows, "next", "v1"), (next_rows, None, "v1")]):
+            self.worker.step(dict(run_id=run, source="uniprot", attempt=1, page=0))
+            state, _ = self.worker.read_json(run, "query.json")
+            self.worker.part(run, "uniprot", state["sources"]["uniprot"], state["query"])
+        _, stopped = self.call("POST /api/query/{run_id}/stop", run=run)
+        self.assertTrue(stopped["can_download_partial"])
+        self.assertFalse(stopped["can_download"])
+        self.assertEqual(self.call(submit, run=run, fmt="csv")[0], 409)
+        self.assertEqual(self.call(submit, run=run, fmt="parquet", user="bob")[0], 404)
+        code, queued = self.call(submit, run=run, fmt="parquet")
+        self.assertEqual(code, 202)
+        self.assertIn("snapshot=1-1-1-0", queued["poll_url"])
+        messages = self.worker.sqs.receive_message(QueueUrl=self.worker.queue, MaxNumberOfMessages=10)["Messages"]
+        partial = next(m for m in messages if json.loads(m["Body"])["source"] == "partial")
+        record = dict(messageId="partial", body=partial["Body"], eventSourceARN="ingest-dlq")
+        self.assertEqual(entrypoint({"Records": [record]}, None)["batchItemFailures"], [])
+        self.assertEqual(self.call(poll, run=run, fmt="parquet", snapshot="1-1-1-0")[1]["status"], "needs_retry")
+        self.assertEqual(self.call(submit, run=run, fmt="parquet")[0], 202)
+
+        _, resumed = self.call("POST /api/query/{run_id}/resume", run=run)
+        self.assertEqual(resumed["status"], "running")
+        self.worker.step(json.loads(partial["Body"]))
+        self.worker.step(json.loads(partial["Body"]))  # Replay reuses the same object.
+        code, ready = self.call(poll, run=run, fmt="parquet", snapshot="1-1-1-0")
+        self.assertEqual(code, 200)
+        self.assertIn("partial", ready["url"])
+        self.assertEqual(self.call(poll, run=run, fmt="parquet", snapshot="1-1-1-0", user="bob")[0], 404)
+        obj = self.worker.s3.get_object(**self.worker.object(run, "partial/1-1-1-0.parquet"))
+        self.assertEqual(pq.ParquetFile(io.BytesIO(obj["Body"].read())).read()["sequence"].to_pylist(), ["MACD"])
+        with patch.object(Ingestion, "fetch_page", return_value=([], None, None)):
+            self.worker.step(dict(run_id=run, source="uniprot", attempt=1, page=1, generation=1))
+            self.worker.step(dict(run_id=run, source="pdb", attempt=1, page=0, generation=1))
+            self.worker.step(dict(run_id=run, source="finalize"))
+        obj = self.worker.s3.get_object(**self.worker.object(run, "result.parquet"))
+        self.assertCountEqual(pq.ParquetFile(io.BytesIO(obj["Body"].read())).read()["sequence"].to_pylist(),
+                              ["MACD", "ACDE"])
 
     def test_invalid_inputs(self):
         route = "POST /api/query/validate"

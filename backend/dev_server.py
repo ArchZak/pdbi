@@ -152,11 +152,16 @@ class Handler(BaseHTTPRequestHandler):
         if result.get("status") == "ready":
             run = path.split("/")[3]
             fmt = params["format"]
+            snapshot = result.get("snapshot")
             if stream:
                 worker = self.server.worker
-                obj = worker.s3.get_object(**worker.object(run, f"result.{fmt}"))
-                return self.reply(200, obj["Body"].read(), obj["ContentType"], f"{run}.{fmt}")
+                name = f"partial/{snapshot}.parquet" if snapshot else f"result.{fmt}"
+                filename = f"{run}-partial-{snapshot}.parquet" if snapshot else f"{run}.{fmt}"
+                obj = worker.s3.get_object(**worker.object(run, name))
+                return self.reply(200, obj["Body"].read(), obj["ContentType"], filename)
             result["url"] = f"/api/query/{run}/file?format={fmt}"
+            if snapshot:
+                result["url"] += f"&snapshot={snapshot}"
             result.pop("expires_in_seconds", None)
         self.reply(response["statusCode"], result, headers={k:v for k,v in response["headers"].items() if k.lower() == "retry-after"})
 

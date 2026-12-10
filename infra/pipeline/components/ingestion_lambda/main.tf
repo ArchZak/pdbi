@@ -14,8 +14,8 @@ module "role" {
     Statement = concat([
       { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:SendMessage"], Resource = var.queue_arn },
       { Effect = "Allow", Action = "s3:ListBucket", Resource = var.bucket_arn },
-      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${var.bucket_arn}/runs/*/query.json", "${var.bucket_arn}/runs/*/parts/*", "${var.bucket_arn}/runs/*/result.parquet"] },
-      { Effect = "Allow", Action = "s3:AbortMultipartUpload", Resource = "${var.bucket_arn}/runs/*/result.parquet" },
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${var.bucket_arn}/runs/*/query.json", "${var.bucket_arn}/runs/*/parts/*", "${var.bucket_arn}/runs/*/result.parquet", "${var.bucket_arn}/runs/*/partial/*.parquet"] },
+      { Effect = "Allow", Action = "s3:AbortMultipartUpload", Resource = ["${var.bucket_arn}/runs/*/result.parquet", "${var.bucket_arn}/runs/*/partial/*.parquet"] },
       { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${module.logs.arn}:*" }
       ], var.notify == null ? [] : [
       { Effect = "Allow", Action = "sns:Publish", Resource = var.notify.topic_arn }

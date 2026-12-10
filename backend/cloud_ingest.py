@@ -16,7 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 import live_sources
-from cloud_exports import publish
+from cloud_exports import publish, publish_parquet
 from pipeline import PART, SOURCES, checkpoint, structured_query, part_directory, reconcile
 import notifications
 import metrics
@@ -28,6 +28,10 @@ def status(exc):
 
 def initial(attempt=1, restarts=0):
     return dict(page=0, attempt=attempt, restarts=restarts, paused=False, cursor=None, release=None, complete=False)
+
+
+def snapshot_id(sources):
+    return "-".join(str(sources[source][field]) for source in SOURCES for field in ("attempt", "page"))
 
 
 class Ingestion:
@@ -183,18 +187,33 @@ class Ingestion:
     def finalize(self, run, state):
         if not all(p["complete"] for p in state["sources"].values()):
             raise ValueError("Cannot finalize unfinished sources")
+        self.reconcile_parts(run, state["sources"])
+
+    def reconcile_parts(self, run, sources, snapshot=None):
+        if snapshot is not None:
+            obj = self.object(run, f"partial/{snapshot}.parquet")
+            try:
+                self.s3.head_object(**obj)
+            except ClientError as exc:
+                if status(exc) != 404:
+                    raise
+            else:
+                return
         with TemporaryDirectory() as scratch:
             local = Path(scratch)
-            for source, progress in state["sources"].items():
+            for source, progress in sources.items():
                 dest = part_directory(local, source, progress)
                 dest.mkdir(parents=True)
                 for page in range(progress["page"]):
                     name = f"{page}.parquet"
                     key = self.object(run, str((dest / name).relative_to(local)))["Key"]
                     self.s3.download_file(self.bucket, key, str(dest / name))
-            reconcile(local, state)
-            checkpoint(local, dict(state, complete=True))
-            publish(self.s3, self.bucket, run, local)
+            reconcile(local, {"sources": sources})
+            if snapshot is None:
+                checkpoint(local, {"complete": True})
+                publish(self.s3, self.bucket, run, local)
+            else:
+                publish_parquet(self.s3, self.bucket, obj["Key"], local / "result.parquet")
 
     def step(self, msg):
         for retry in range(5):
@@ -206,6 +225,10 @@ class Ingestion:
 
     def _step(self, msg):
         run, source = msg["run_id"], msg["source"]
+        if source == "partial":
+            sources = msg["sources"]
+            self.reconcile_parts(run, sources, snapshot=snapshot_id(sources))
+            return
         state, etag = self.read_json(run, "query.json")
         if notifications.pending(state):
             self.announce(run)

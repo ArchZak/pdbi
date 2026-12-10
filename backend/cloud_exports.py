@@ -49,12 +49,15 @@ def put_once(s3, bucket, key, path, metadata, content_type):
 
 
 def publish(s3, bucket, run_id, run):
-    parquet = download(run, "parquet")
+    key = result_key(run_id, "parquet")
+    publish_parquet(s3, bucket, key, download(run, "parquet"))
+    return key
+
+
+def publish_parquet(s3, bucket, key, parquet):
     with parquet.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    key = result_key(run_id, "parquet")
     put_once(s3, bucket, key, parquet, {"sha256": digest}, "application/vnd.apache.parquet")
-    return key
 
 
 def materialize_csv(s3, bucket, run_id):

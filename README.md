@@ -254,7 +254,7 @@ downloading do not consume new-run slots.
 | POST /api/query | Same JSON and a UUID `Idempotency-Key` header | 202 with `run_id` and `status_url` |
 | GET /api/query/{run_id} | | 200 with query, status, per-source progress, `can_resume`, and `can_download` |
 | POST /api/query/{run_id}/resume | | 202 with current run status |
-| POST /api/query/{run_id}/download?format=csv or parquet | | 200 with a signed URL when ready, or 202 while preparing CSV |
+| POST /api/query/{run_id}/download?format=csv or parquet | | 200 with a signed URL when ready, or 202 while preparing CSV or partial Parquet |
 | GET /api/query/{run_id}/download?format=csv or parquet | | Poll for the download; GET leaves the job unchanged |
 
 For example, send `{"organism":9606,"motif":"a cd"}` to validation and display
@@ -267,8 +267,14 @@ a paused run. Explicit resume continues it.
 Poll the returned status URL with backoff. Run status is `running`,
 `needs_resume`, or `complete`. Each entry in `sources` has `pages_completed`,
 `paused`, and `complete`. Progress counts pages in the current source attempt.
-A completed run enables Parquet download and on-demand CSV conversion. An
-early download returns 409. A ready response contains `status: ready`, `url`,
+A completed run enables Parquet download and on-demand CSV conversion. Stopped
+runs and runs that need resume can download a **partial Parquet** once a source
+page has been saved. The worker reconciles the pages recorded by the selected
+checkpoint. Partial filenames include the snapshot ID. Resume continues the
+original run. The final Parquet and CSV are available after completion. A new
+partial request returns 409 while the run is active or has zero saved pages.
+Poll the `poll_url` returned for a partial request to retrieve that snapshot.
+A ready response contains `status: ready`, `url`,
 and `expires_in_seconds: 300`. Treat the URL as a temporary bearer credential.
 When a CSV request returns 202, poll the GET download route. A failed conversion
 returns `needs_retry`; POST the download route again to retry. GET before the

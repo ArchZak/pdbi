@@ -3,12 +3,13 @@ import base64
 import json
 import logging
 import os
+import re
 from uuid import UUID, NAMESPACE_URL, uuid4, uuid5
 
 from botocore.exceptions import ClientError
 
 from accounts import Accounts, KeyConflict, Limited, delete_login
-from cloud_ingest import Ingestion, status
+from cloud_ingest import Ingestion, snapshot_id, status
 from pipeline import InvalidQuery, structured_query
 import metrics
 import notifications
@@ -51,8 +52,10 @@ def summary(run, state):
         label = "stopped"
     elif paused:
         label = "needs_resume"
+    can_resume = label in ("needs_resume", "stopped")
     return dict(run_id=run, query=state["query"], status=label, sources=sources,
-                can_resume=label in ("needs_resume", "stopped"), can_download=state["complete"])
+                can_resume=can_resume, can_download=state["complete"],
+                can_download_partial=can_resume and any(p["page"] for p in state["sources"].values()))
 
 
 def csv_request(worker, run, enqueue):
@@ -77,6 +80,46 @@ def csv_request(worker, run, enqueue):
     return "preparing"
 
 
+
+
+def partial_download(worker, accounts, run, state, enqueue, snapshot):
+    if snapshot is None:
+        if not summary(run, state)["can_download_partial"]:
+            raise ApiError(409, "Pause the run after at least one page is saved")
+        sources = {name: {key: progress[key] for key in ("attempt", "page")}
+                   for name, progress in state["sources"].items()}
+        snapshot = snapshot_id(sources)
+    elif enqueue or not re.fullmatch(r"[0-9]{1,12}(?:-[0-9]{1,12}){3}", snapshot):
+        raise ApiError(400, "Invalid partial export snapshot")
+    obj = worker.object(run, f"partial/{snapshot}.parquet")
+    try:
+        worker.s3.head_object(**obj)
+    except ClientError as exc:
+        if status(exc) != 404:
+            raise
+    else:
+        filename = f"{run}-partial-{snapshot}.parquet"
+        url = worker.s3.generate_presigned_url("get_object", Params={
+            **obj, "ResponseContentDisposition": f'attachment; filename="{filename}"'}, ExpiresIn=300)
+        return 200, {"status": "ready", "url": url, "snapshot": snapshot, "expires_in_seconds": 300}
+
+    marker = f"partial/{snapshot}.json"
+    try:
+        failed = worker.read_json(run, marker)[0]["failed"]
+    except ClientError as exc:
+        if status(exc) != 404:
+            raise
+        failed = False
+    if enqueue:
+        accounts.reserve("writes")
+        worker.sqs.send_message(QueueUrl=worker.queue, MessageBody=json.dumps(
+            {"run_id": run, "source": "partial", "sources": sources}))
+        if failed:
+            worker.s3.put_object(**worker.object(run, marker), Body=json.dumps({"failed": False}))
+    elif failed:
+        return 200, {"status": "needs_retry"}
+    poll_url = f"/api/query/{run}/download?format=parquet&snapshot={snapshot}"
+    return 202, {"status": "preparing", "poll_url": poll_url}
 
 
 def notification_route(route, accounts, claims):
@@ -191,9 +234,12 @@ def handle(event):
         return 202, summary(run, worker.read_json(run, "query.json")[0])
     if route not in ("POST /api/query/{run_id}/download", "GET /api/query/{run_id}/download"):
         raise ApiError(404, "Unknown route")
-    fmt = (event.get("queryStringParameters") or {}).get("format")
+    params = event.get("queryStringParameters") or {}
+    fmt = params.get("format")
     if fmt not in ("csv", "parquet"):
         raise ApiError(400, "Choose csv or parquet")
+    if fmt == "parquet" and (not state["complete"] or "snapshot" in params):
+        return partial_download(worker, accounts, run, state, route.startswith("POST"), params.get("snapshot"))
     if not state["complete"]:
         raise ApiError(409, "Run is incomplete")
     obj = worker.object(run, f"result.{fmt}")
@@ -237,6 +283,10 @@ def handler(event, context):
 def record_dead_letter(worker, record):
     msg = json.loads(record["body"])
     run = msg["run_id"]
+    if msg.get("source") == "partial":
+        name = f"partial/{snapshot_id(msg['sources'])}.json"
+        worker.s3.put_object(**worker.object(run, name), Body=json.dumps({"failed": True}))
+        return
     if record["eventSourceARN"] == os.environ["CSV_DLQ_ARN"]:
         if "request_id" not in msg:  # Older trusted CLI export request.
             return

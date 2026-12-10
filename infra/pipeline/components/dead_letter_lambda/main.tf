@@ -12,7 +12,7 @@ module "role" {
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${module.logs.arn}:*" },
     { Effect = "Allow", Action = "s3:ListBucket", Resource = var.bucket_arn },
-    { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json"] : "${var.bucket_arn}/runs/*/${key}"] },
+    { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = [for key in ["query.json", "csv-request.json", "partial/*.json"] : "${var.bucket_arn}/runs/*/${key}"] },
     { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:GetQueueAttributes", "sqs:DeleteMessage"], Resource = values(var.dead) },
     { Effect = "Allow", Action = "sns:Publish", Resource = var.notify.topic_arn }
   ] })

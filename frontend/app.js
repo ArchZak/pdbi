@@ -63,7 +63,14 @@ function render(run) {
   }
   $("stop").hidden = run.status !== "running";
   $("resume").hidden = !run.can_resume;
-  document.querySelectorAll("[data-format]").forEach(btn => btn.disabled = !run.can_download);
+  for (const button of document.querySelectorAll("[data-format]")) {
+    const partial = button.dataset.format === "parquet" && run.can_download_partial;
+    button.dataset.available = String(Boolean(run.can_download || partial));
+    button.disabled = button.dataset.available !== "true" || button.dataset.busy === "true";
+    if (button.dataset.format === "parquet") {
+      button.textContent = partial ? "Download partial Parquet" : "Download Parquet";
+    }
+  }
 }
 
 function resetRunPanel() {
@@ -72,7 +79,10 @@ function resetRunPanel() {
   $("pdb").textContent = "Waiting";
   $("stop").hidden = true;
   $("resume").hidden = true;
-  document.querySelectorAll("[data-format]").forEach(btn => btn.disabled = true);
+  for (const button of document.querySelectorAll("[data-format]")) {
+    button.dataset.available = "false";
+    button.disabled = true;
+  }
   message("download-msg", "");
 }
 
@@ -136,21 +146,26 @@ for (const btn of document.querySelectorAll("[data-format]")) {
   btn.onclick = async () => {
     const path = active;
     const url = path + "/download?format=" + btn.dataset.format;
+    const label = btn.textContent;
+    btn.dataset.busy = "true";
     btn.disabled = true;
     try {
       let result = await api(url, "POST");
       while (result.status === "preparing" && active === path) {
-        message("download-msg", "Preparing CSV…");
-        await wait(400);
-        result = await api(url);
+        message("download-msg", result.poll_url ? "Preparing partial Parquet…" : "Preparing CSV…");
+        await wait(result.poll_url ? 1500 : 400);
+        result = await api(result.poll_url || url);
       }
       if (active !== path) return;
-      if (result.status !== "ready") throw new Error("Conversion stopped. Click Download CSV to retry.");
+      if (result.status !== "ready") throw new Error("Export could not finish. Select " + label + " to retry.");
       const link = document.createElement("a");
       link.href = result.url; link.download = ""; link.click();
-      message("download-msg", "Download ready.");
+      message("download-msg", result.snapshot ? "Partial Parquet downloaded. Resume the run to collect more records." : "Download ready.");
     } catch (err) {message("download-msg", err.message, true);}
-    finally {if (active === path) btn.disabled = false;}
+    finally {
+      delete btn.dataset.busy;
+      btn.disabled = btn.dataset.available !== "true";
+    }
   };
 }
 
