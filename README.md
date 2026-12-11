@@ -6,7 +6,7 @@ REPOSITORY LINK (all code in here): https://github.com/ArchZak/pdbi
 **Team Name**: See-you-later-aggregator
 
 **Members:** 
-- Aarash Zakari (AAZ48@pitt.edu)
+- Aarash Zakeri (AAZ48@pitt.edu)
 - Nick Turek (NJT53@pitt.edu)
 
 ## System Architecture
